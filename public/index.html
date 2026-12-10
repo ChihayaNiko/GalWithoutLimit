@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GalWithoutLimit · 雨夜末班车</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">◈</span> GalWithoutLimit</div>
+    <span id="mode" class="mode"></span>
+  </header>
+  <main>
+    <section class="intro" aria-labelledby="game-title">
+      <h1 id="game-title">雨夜末班车</h1>
+      <p id="summary"></p>
+    </section>
+    <div class="layout">
+      <section class="reader" id="reader" aria-label="剧情阅读">
+        <img id="art" alt="" hidden>
+        <div class="shade"></div>
+        <div class="scene-meta">
+          <span id="location"></span>
+          <button type="button" id="source" hidden>回看原剧情</button>
+        </div>
+        <div class="dialogue">
+          <h2 id="scene-title">原剧情</h2>
+          <div class="line" aria-live="polite">
+            <strong id="speaker"></strong>
+            <p id="line"></p>
+          </div>
+          <nav class="reader-controls" aria-label="对白翻页">
+            <button type="button" id="prev" aria-label="上一段">←</button>
+            <span id="counter"></span>
+            <button type="button" id="next" aria-label="下一段">→</button>
+          </nav>
+        </div>
+      </section>
+      <aside>
+        <form id="generate">
+          <label for="instruction">接下来发生什么？</label>
+          <p id="hint">描述你希望看到的行动、剧情节点或想保留的秘密。</p>
+          <textarea id="instruction" required maxlength="1200" rows="5" placeholder="例如，和许澄一起去站台，寻找来人的痕迹。" aria-describedby="hint"></textarea>
+          <div id="examples" class="examples" aria-label="指令示例"></div>
+          <button class="primary" id="submit" type="submit">生成续篇 <span aria-hidden="true">↗</span></button>
+        </form>
+        <div class="process" aria-label="Agent 进度">
+          <ol>
+            <li id="step-intent">理解指令</li>
+            <li id="step-story">生成剧情</li>
+            <li id="step-audit">审核</li>
+          </ol>
+          <p id="status" role="status"></p>
+        </div>
+        <details id="report" hidden>
+          <summary>查看审核记录</summary>
+          <div id="report-body"></div>
+        </details>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>

@@ -1,0 +1,25 @@
+{
+  "id": "last-train",
+  "title": "雨夜末班车",
+  "summary": "台风封港的夜晚，你和许澄在停运的潮汐站重逢。一封来历不明的信把你们留在了站里。",
+  "sourceScene": {
+    "assetId": "waiting-room",
+    "lines": [
+      {"speaker": "旁白", "text": "候车室里只剩一盏灯。海风推着雨敲玻璃，墙上的钟停在 22:10。你在长椅上发现一封没有署名的信。"},
+      {"speaker": "许澄", "text": "你也收到了通知？……你手里拿的是什么？"}
+    ]
+  },
+  "characters": [
+    {"name": "许澄", "personality": "克制、警惕。被质疑时先反问，用细小的动作表达关心。", "motivation": "想弄清车站停运的原因，也不想把重逢弄成审问。", "knowledge": "知道末班车取消，不知道信是谁留下的。"},
+    {"name": "你", "personality": "行事由用户指令决定，平时观察细致。", "motivation": "想弄清信的来历，也想知道许澄为什么出现。", "knowledge": "发现了信，还没有拆开。"}
+  ],
+  "canon": [
+    "时间是台风夜。线路已停运，末班车不会进站。",
+    "许澄并不知道寄件人是谁。首次续写只能推进线索，不能揭晓寄件人的身份。",
+    "你在候车室长椅发现一封未署名、未拆封的纸信。许澄开场只知道你手里拿着东西。"
+  ],
+  "assets": [
+    {"id": "waiting-room", "path": "/assets/waiting-room.jpg", "location": "潮汐站候车室", "description": "夜雨、暖灯、旧窗、停摆的钟和长椅；适合室内重逢和查看线索。"},
+    {"id": "platform", "path": "/assets/platform.jpg", "location": "潮汐站站台", "description": "空站台、有雨棚、铁轨伸向海岸；适合查看站台和等待。"}
+  ]
+}
