@@ -27,10 +27,11 @@
         </div>
         <div class="dialogue">
           <h2 id="scene-title">原剧情</h2>
-          <div class="line" aria-live="polite">
+          <div class="line" id="dialogue-line" aria-live="polite" tabindex="-1">
             <strong id="speaker"></strong>
             <p id="line"></p>
           </div>
+          <div class="choices" id="choices" role="group" aria-label="剧情选项" hidden></div>
           <nav class="reader-controls" aria-label="对白翻页">
             <button type="button" id="prev" aria-label="上一段">←</button>
             <span id="counter"></span>
@@ -44,6 +45,7 @@
           <p id="hint">描述你希望看到的行动、剧情节点或想保留的秘密。</p>
           <textarea id="instruction" required maxlength="1200" rows="5" placeholder="例如，和许澄一起去站台，寻找来人的痕迹。" aria-describedby="hint"></textarea>
           <div id="examples" class="examples" aria-label="指令示例"></div>
+          <label class="branch-option" id="branch-option" hidden><input type="checkbox" id="branches"> 允许生成短分支</label>
           <button class="primary" id="submit" type="submit">生成续篇 <span aria-hidden="true">↗</span></button>
         </form>
         <div class="process" aria-label="Agent 进度">
@@ -51,6 +53,7 @@
             <li id="step-intent">理解指令</li>
             <li id="step-story">生成剧情</li>
             <li id="step-audit">审核</li>
+            <li id="step-cot" hidden>编排台词</li>
           </ol>
           <p id="status" role="status"></p>
         </div>

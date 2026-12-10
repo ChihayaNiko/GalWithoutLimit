@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from src.deepseek import DeepSeek
 from src.gal_import import SECTIONS, build_markdown, extract_notes, scan_folder
-from src.novel import BINARY, find_chapters, preview_scene, write_novel
+from src.novel import BINARY, find_chapters, write_novel
 
 
 class IntegrationTest(unittest.TestCase):
@@ -74,7 +74,7 @@ class IntegrationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "不存在的来源"):
             extract_notes(InvalidModel(), [{"id": "S00001", "text": "text"}])
 
-    def test_workspace_launch_and_preview(self):
+    def test_workspace_launch_and_chapter_lookup(self):
         binary = self.root / "test-engine"
         brief = self.root / "有空格 的简纲.md"
         brief.write_text("# 源剧情\n人物许澄。", encoding="utf-8")
@@ -95,9 +95,6 @@ class IntegrationTest(unittest.TestCase):
         chapter.parent.mkdir(parents=True)
         chapter.write_text("# 夜雨\n\n她推开了门。\n\n插画：platform\n", encoding="utf-8")
         self.assertEqual(find_chapters(output), [chapter])
-        scene = preview_scene(chapter, [{"id": "platform"}])
-        self.assertEqual(scene["asset"]["id"], "platform")
-        self.assertEqual(scene["lines"][0]["text"], "她推开了门。")
 
     @unittest.skipUnless(BINARY.is_file(), "run the ainovel-cli build first")
     def test_real_vendored_engine_reads_markdown(self):

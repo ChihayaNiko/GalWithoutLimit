@@ -20,7 +20,7 @@ python3 gal.py write story.md runs/my-novel
 
 ## Agent Skills 与 Harness
 
-实际调用的五个角色分别读取项目 `skills/` 内的职责说明。导入 Agent 提取有来源的原作事实，Architect 将设定整理成路线和章节计划，Writer 负责正文与修订，Editor 负责逻辑与文字评审，Arbiter 根据当前状态裁定规划、干预和僵局。Go 侧的 Skill 附加到上游系统提示词，原有工具协议和章节调度仍由 ainovel-cli 执行。
+实际调用的六个角色分别读取项目 `skills/` 内的职责说明。导入 Agent 提取有来源的原作事实，Architect 将设定整理成路线和章节计划，Writer 负责正文与修订，Editor 负责逻辑与文字评审，Arbiter 根据当前状态裁定规划、干预和僵局。CoT 在章节提交后将正文转换为 Galgame 台词。Go 侧的 Skill 附加到上游系统提示词，原有工具协议和章节调度仍由 ainovel-cli 执行。
 
 ```sh
 python3 gal.py run "/路径/游戏/game" story.md runs/my-novel
@@ -31,6 +31,18 @@ python3 gal.py run "/路径/游戏/game" story.md runs/my-novel
 - 导入层遇到网络故障、HTTP 408、429 或 5xx 时最多尝试三次，按指数退避，并参考服务端提供的短 `Retry-After`。鉴权、余额和输出校验错误直接返回。
 - ainovel-cli 内部的 DeepSeek 调用连续出现三次可重试故障后，熔断 30 秒。冷却结束后只放行一次探测，成功后恢复。该保护覆盖直接调用和流式调用，按引擎进程计数。
 - Python 服务同一进程只运行一个续写任务。连续三次子进程失败、无已提交章节或超时会开启 30 秒的任务熔断。Harness 保留上游检查点，任务级失败由用户通过 `resume` 继续。网页任务最多运行 15 分钟。
+
+## Galgame 剧本
+
+Writer 用明确角色归属的对白推进场景，章节提交后 CoT 将其转换成四元组。生成的剧本存放在对应作品的 `gal/01.json` 等文件里。节点 ID 是映射的键，四元组依次为场景名或素材 ID、角色、台词、下一节点 ID。默认播放单一路径，`null` 表示结束。
+
+```json
+{"title":"候车室","start":"n1","nodes":{"n1":["waiting-room","许澄","你也是来等车的？","n2"],"n2":["waiting-room","旁白","雨敲着窗。",null]}}
+```
+
+`run`、`write` 和 `resume` 会为已提交的章节导出剧本。也可用 `python3 gal.py script runs/my-novel` 单独转换，章节及转换配置相同时复用原导出。网页从首章的 `start` 开始播放，按节点链接翻页，并匹配测试故事的已有插画。
+
+联网试玩页可勾选「允许生成短分支」。遇到合适的抉择，CoT 会为玩家提供 2–3 个选项。各选项播放自己的台词和动作，再汇回原主线。可返回抉择点改选，也可用 `python3 gal.py script runs/my-novel --branches` 为已写完的章节单独生成带分支的版本。分支版保存为 `gal/01.branches.json`，沿用四元组，并以顶层 `choices` 保存选项文字和跳转目标。
 
 ## 本地源码和编译
 

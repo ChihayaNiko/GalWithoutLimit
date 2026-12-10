@@ -1,6 +1,5 @@
 import json
 import os
-import re
 import subprocess
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -85,28 +84,9 @@ def preview_brief(fixture, instruction):
     lines += ["", "## 插画库", ""]
     lines += [f"- {asset['id']}：{asset['location']}。{asset['description']}" for asset in fixture["assets"]]
     lines += [
-        "", "## 当前创作要求", "", "写一篇只有一章、以单场景推进的中文续篇，从原剧情结尾写起。",
+        "", "## 当前创作要求", "", "写一篇只有一章的中文 Galgame 续篇，从原剧情结尾写起。用标明发言者的对白推进剧情，必要时用简短旁白交代动作和转场。",
         "正史和人物知情范围优先。遵守用户可行的剧情要求。",
         "若某张插画适合整章，在正文章节末尾另起一行写“插画：素材ID”。没有合适插画可省略。",
         "", instruction,
     ]
     return "\n".join(lines) + "\n"
-
-
-def preview_scene(chapter, assets):
-    text = chapter.read_text(encoding="utf-8").strip()
-    parts = text.splitlines()
-    title = parts.pop(0).lstrip("# ").strip() if parts and parts[0].startswith("# ") else "续篇"
-    marker = re.compile(r"^\s*(?:<!--\s*)?插画[：:]\s*`?([\w-]+)`?\s*(?:-->)?\s*$")
-    matched = marker.fullmatch(parts[-1]) if parts else None
-    if matched:
-        parts.pop()
-    asset = next((item for item in assets if matched and item["id"] == matched[1]), None)
-    paragraphs = [line.strip() for line in parts if line.strip()]
-    if not paragraphs:
-        raise RuntimeError("ainovel-cli 章节没有可显示的正文。")
-    return {
-        "title": title,
-        "lines": [{"speaker": "旁白", "text": paragraph} for paragraph in paragraphs],
-        "asset": asset,
-    }

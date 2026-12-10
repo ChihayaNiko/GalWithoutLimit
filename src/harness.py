@@ -4,6 +4,7 @@ from subprocess import TimeoutExpired
 from threading import BoundedSemaphore, Lock
 from time import monotonic, sleep
 
+from .cot import export_script
 from .deepseek import DeepSeek, ProviderFailure
 from .gal_import import build_markdown, extract_notes, scan_folder
 from .novel import NovelFailure, find_chapters, write_novel
@@ -81,6 +82,7 @@ class Harness:
     def __init__(self, api_key):
         self.api_key = api_key
         self.import_model = ImportModel(DeepSeek(api_key), CircuitBreaker())
+        self.cot_model = ImportModel(DeepSeek(api_key), CircuitBreaker())
         self.novel_breaker = CircuitBreaker()
         self.novel_slot = BoundedSemaphore(1)
 
@@ -106,6 +108,11 @@ class Harness:
         if on_import is not None:
             on_import(brief)
         return self.run_novel(workspace, brief)
+
+    def export_gal(self, chapters, assets=(), *, branches=False):
+        if not self.api_key:
+            raise ValueError("请在项目 .env 中配置 DEEPSEEK_API_KEY。")
+        return [export_script(self.cot_model, chapter, assets, branches=branches) for chapter in chapters]
 
     def run_novel(self, workspace, brief=None, *, timeout=None, log=None):
         if not self.novel_slot.acquire(blocking=False):

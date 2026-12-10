@@ -3,7 +3,7 @@ import os
 import subprocess
 from pathlib import Path
 
-from server import load_local_config
+from server import FIXTURE, load_local_config
 from src.gal_import import scan_folder
 from src.harness import Harness
 from src.novel import find_chapters
@@ -28,15 +28,30 @@ def main():
     novel.add_argument("workspace", type=Path)
     resume = commands.add_parser("resume", help="续跑原版 ainovel-cli 的断点")
     resume.add_argument("workspace", type=Path)
+    script = commands.add_parser("script", help="把已提交章节转换为 Galgame 四元组")
+    script.add_argument("workspace", type=Path)
+    script.add_argument("--fixture-assets", action="store_true", help="使用试玩故事的候车室和站台插画")
+    script.add_argument("--branches", action="store_true", help="为适合的情节添加可汇回主线的短分支")
     args = parser.parse_args()
     load_local_config()
 
     try:
         harness = Harness(os.getenv("DEEPSEEK_API_KEY", "").strip())
+        if args.command == "script":
+            chapters = find_chapters(args.workspace / "output" / "novel")
+            if not chapters:
+                raise ValueError("此目录没有已提交的章节。")
+            assets = FIXTURE["assets"] if args.fixture_assets else ()
+            for path, _ in harness.export_gal(chapters, assets, branches=args.branches):
+                print(path)
+            return
+
         if args.command in ("write", "resume"):
             output = harness.run_novel(args.workspace, getattr(args, "markdown", None))
             chapters = find_chapters(output)
-            print(f"输出：{output}（{len(chapters)} 章）")
+            print(f"输出：{output}（{len(chapters)} 章）", flush=True)
+            for path, _ in harness.export_gal(chapters):
+                print(path)
             return
 
         if args.command == "scan":
@@ -56,7 +71,10 @@ def main():
                 args.game, args.markdown, args.workspace, **options,
                 on_import=lambda brief: print(brief, flush=True),
             )
-            print(f"输出：{output}（{len(find_chapters(output))} 章）")
+            chapters = find_chapters(output)
+            print(f"输出：{output}（{len(chapters)} 章）", flush=True)
+            for path, _ in harness.export_gal(chapters):
+                print(path)
         else:
             print(harness.import_game(args.game, args.markdown, **options))
     except (OSError, RuntimeError, ValueError, LookupError, subprocess.TimeoutExpired) as error:

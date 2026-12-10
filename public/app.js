@@ -1,30 +1,61 @@
 const get = id => document.getElementById(id);
-const stages = ['intent', 'story', 'audit'];
+const stages = ['intent', 'story', 'audit', 'cot'];
 const stageNames = ['指令 Agent 正在整理玩家意图', '剧情 Agent 正在写作和匹配插画', '审核 Agent 正在检查剧情与文字'];
 const issueNames = { logic: '逻辑', intent: '指令', asset: '插画', copy: '文字', format: '格式' };
 let fixture;
 let scene;
-let lineIndex = 0;
+let history = [];
 
 function renderLine() {
-  const { speaker, text } = scene.lines[lineIndex];
+  const [location, speaker, text, next] = scene.nodes[history.at(-1)];
+  const asset = fixture.assets.find(item => item.id === location || item.location === location);
+  const art = get('art');
+  if (asset) {
+    if (art.getAttribute('src') !== asset.path) {
+      art.hidden = false;
+      art.src = asset.path;
+    }
+    art.alt = asset.description;
+  } else {
+    art.hidden = true;
+    art.removeAttribute('src');
+    art.alt = '';
+  }
+  get('location').textContent = asset?.location || location;
+  get('location').hidden = !location;
   get('speaker').textContent = speaker;
   get('line').textContent = text;
-  get('counter').textContent = (lineIndex + 1) + ' / ' + scene.lines.length;
-  get('prev').disabled = lineIndex === 0;
-  get('next').disabled = lineIndex + 1 === scene.lines.length;
+  const options = scene.choices?.[history.at(-1)] ?? [];
+  const choices = get('choices');
+  choices.replaceChildren();
+  choices.hidden = options.length === 0;
+  for (const {label, target} of options) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    button.addEventListener('click', () => {
+      history.push(target);
+      renderLine();
+      get('dialogue-line').focus({preventScroll: true});
+    });
+    choices.append(button);
+  }
+  get('counter').textContent = scene.choices
+    ? '第 ' + history.length + ' 段'
+    : history.length + ' / ' + Object.keys(scene.nodes).length;
+  get('prev').disabled = history.length === 1;
+  get('next').disabled = next === null || options.length > 0;
 }
 
 function showScene(nextScene, isSource) {
-  scene = nextScene;
-  lineIndex = 0;
-  const art = get('art');
-  art.hidden = !scene.asset;
-  art.alt = scene.asset?.description ?? '';
-  if (scene.asset) art.src = scene.asset.path;
-  else art.removeAttribute('src');
-  get('location').textContent = scene.asset?.location ?? '';
-  get('location').hidden = !scene.asset;
+  scene = nextScene.nodes ? nextScene : {
+    title: nextScene.title,
+    start: '0',
+    nodes: Object.fromEntries(nextScene.lines.map(({speaker, text}, index, lines) => [
+      String(index), [nextScene.asset?.id || '', speaker, text, index + 1 < lines.length ? String(index + 1) : null],
+    ])),
+  };
+  history = [scene.start];
   get('scene-title').textContent = scene.title;
   get('source').hidden = isSource;
   renderLine();
@@ -93,8 +124,14 @@ async function consume(response, handler) {
 }
 
 get('art').addEventListener('error', () => { get('art').hidden = true; });
-get('prev').addEventListener('click', () => { lineIndex--; renderLine(); });
-get('next').addEventListener('click', () => { lineIndex++; renderLine(); });
+get('prev').addEventListener('click', () => {
+  if (history.length > 1) { history.pop(); renderLine(); }
+});
+get('next').addEventListener('click', () => {
+  if (get('next').disabled) return;
+  const next = scene?.nodes[history.at(-1)]?.[3];
+  if (next != null) { history.push(next); renderLine(); }
+});
 get('source').addEventListener('click', showSource);
 get('generate').addEventListener('submit', async event => {
   event.preventDefault();
@@ -109,7 +146,7 @@ get('generate').addEventListener('submit', async event => {
     const response = await fetch('/api/generate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ instruction: get('instruction').value })
+      body: JSON.stringify({ instruction: get('instruction').value, branches: get('branches').checked })
     });
     await consume(response, message => {
       if (message.type === 'error') throw new Error(message.message);
@@ -117,7 +154,11 @@ get('generate').addEventListener('submit', async event => {
         setStage(message.stage);
         status.textContent = fixture.demo
           ? (message.attempt > 1 ? '修订轮 · ' : '') + stageNames[stages.indexOf(message.stage)] + '…'
-          : message.stage === 'intent' ? '正在准备续写设定…' : 'ainovel-cli 正在规划、写作与评审…';
+          : ({
+            intent: '正在准备续写设定…',
+            story: 'ainovel-cli 正在规划、写作与评审…',
+            cot: 'CoT Agent 正在编排可播放的台词…',
+          })[message.stage];
       }
       if (message.type === 'result') result = message.result;
     });
@@ -127,7 +168,7 @@ get('generate').addEventListener('submit', async event => {
       showScene(result.scene, false);
       stages.forEach(id => { get('step-' + id).dataset.state = 'done'; get('step-' + id).removeAttribute('aria-current'); });
       status.textContent = result.engine
-        ? '已展示 ainovel-cli 提交的首章。'
+        ? '续篇剧本已生成。'
         : '续篇已通过审核。';
     } else {
       setStage(null);
@@ -148,6 +189,8 @@ try {
   get('game-title').textContent = fixture.title;
   get('summary').textContent = fixture.summary;
   get('mode').textContent = fixture.demo ? '离线演示' : 'ainovel-cli · DeepSeek V4.1 Flash';
+  get('step-cot').hidden = fixture.demo;
+  get('branch-option').hidden = fixture.demo;
   if (fixture.demo) get('hint').textContent = '选择一条示例，体验三种预设走向。';
   fixture.examples.forEach(({ label, instruction }) => {
     const button = document.createElement('button');

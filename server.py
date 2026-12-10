@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from src.demo import DemoAgents, EXAMPLES
 from src.pipeline import generate_scene
 from src.harness import Harness
-from src.novel import NovelFailure, find_chapters, preview_brief, preview_scene
+from src.novel import NovelFailure, find_chapters, preview_brief
 
 
 ROOT = Path(__file__).resolve().parent
@@ -73,7 +73,10 @@ class GameHandler(BaseHTTPRequestHandler):
         instruction = data.get("instruction") if isinstance(data, dict) else None
         if not isinstance(instruction, str) or not 1 <= len(instruction.strip()) <= 1200:
             raise ValueError("请输入 1–1200 字的剧情指令。")
-        return instruction.strip()
+        branches = data.get("branches", False)
+        if type(branches) is not bool:
+            raise ValueError("短分支开关必须为布尔值。")
+        return instruction.strip(), branches
 
     def do_POST(self):
         if urlsplit(self.path).path != "/api/generate":
@@ -84,7 +87,7 @@ class GameHandler(BaseHTTPRequestHandler):
         if self.headers.get_content_type() != "application/json":
             return self.reply_json(415, {"error": "需要 application/json 请求。"})
         try:
-            instruction = self.read_instruction()
+            instruction, branches = self.read_instruction()
         except ValueError as error:
             return self.reply_json(400, {"error": str(error)})
 
@@ -103,7 +106,7 @@ class GameHandler(BaseHTTPRequestHandler):
 
         try:
             result = (
-                self.generate_novel(instruction, on_stage) if self.harness.api_key
+                self.generate_novel(instruction, on_stage, branches=branches) if self.harness.api_key
                 else generate_scene(self.agents, FIXTURE, instruction, on_stage)
             )
             send({"type": "result", "result": result})
@@ -115,7 +118,7 @@ class GameHandler(BaseHTTPRequestHandler):
             logging.exception("Generation failed")
             self.send_error_event(send, "续写失败，请查看本地服务日志。")
 
-    def generate_novel(self, instruction, on_stage):
+    def generate_novel(self, instruction, on_stage, *, branches=False):
         on_stage("intent", 1)
         runs = ROOT / "runs"
         runs.mkdir(exist_ok=True)
@@ -133,6 +136,14 @@ class GameHandler(BaseHTTPRequestHandler):
                 raise RuntimeError(f"{error} runs/{workspace.name}/ainovel.log") from None
 
         chapters = find_chapters(output)
+        on_stage("cot", 1)
+        try:
+            _, script = self.harness.export_gal(chapters[:1], FIXTURE["assets"], branches=branches)[0]
+        except (ValueError, RuntimeError) as error:
+            options = "--fixture-assets --branches" if branches else "--fixture-assets"
+            raise RuntimeError(
+                f"{error} 章节已保存，可用 gal.py script runs/{workspace.name} {options} 重试转换。"
+            ) from None
         book = chapters[0].parent.parent
         reviews = []
         for path in sorted((book / "reviews").glob("*.json")):
@@ -141,7 +152,7 @@ class GameHandler(BaseHTTPRequestHandler):
         return {
             "status": "completed", "engine": "ainovel-cli", "reviews": reviews,
             "workspace": f"runs/{workspace.name}", "chapterCount": len(chapters),
-            "scene": preview_scene(chapters[0], FIXTURE["assets"]),
+            "scene": script,
         }
 
     def send_error_event(self, send, message):
