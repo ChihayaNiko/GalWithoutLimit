@@ -62,6 +62,7 @@ class IntegrationTest(unittest.TestCase):
         self.assertIn("## 原作剧情节点", markdown)
         self.assertIn("S00001 `story.rpy` 第 1–2 行", markdown)
         self.assertIn("续篇写三章。", markdown)
+        self.assertIn("保留路线名", calls[0]["messages"][0]["content"])
         self.assertEqual(calls[0]["model"], "deepseek-flash")
         self.assertEqual(calls[0]["response_format"], {"type": "json_object"})
 
@@ -120,3 +121,8 @@ class IntegrationTest(unittest.TestCase):
         self.assertTrue(requests, (self.root / "run.log").read_text(encoding="utf-8"))
         self.assertTrue(all(data["model"] == "deepseek-flash" for data in requests))
         self.assertTrue(any("UNIQUE_GAL_CANON_1762" in json.dumps(data) for data in requests))
+        self.assertTrue(any(
+            "## GalWithoutLimit · arbiter" in message.get("content", "")
+            for data in requests for message in data.get("messages", [])
+            if isinstance(message.get("content"), str)
+        ))

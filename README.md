@@ -18,6 +18,20 @@ python3 gal.py write story.md runs/my-novel
 
 导入 Agent 会把选定文件夹中的可读文本片段发送给 DeepSeek，插画只索引相对路径，准备素材时会列出 `.rpa`、`.rpyc`、`.xp3` 等待先行导出的文件。模型将人物分析标为推断或附上原文索引，建议检查导出的设定后再交给写作引擎。
 
+## Agent Skills 与 Harness
+
+实际调用的五个角色分别读取项目 `skills/` 内的职责说明。导入 Agent 提取有来源的原作事实，Architect 将设定整理成路线和章节计划，Writer 负责正文与修订，Editor 负责逻辑与文字评审，Arbiter 根据当前状态裁定规划、干预和僵局。Go 侧的 Skill 附加到上游系统提示词，原有工具协议和章节调度仍由 ainovel-cli 执行。
+
+```sh
+python3 gal.py run "/路径/游戏/game" story.md runs/my-novel
+```
+
+`run` 先把导入结果保存成 Markdown，再启动原版写作引擎。写作失败时，可用已保存的 Markdown 单独启动写作，已有运行记录则通过 `resume` 继续。
+
+- 导入层遇到网络故障、HTTP 408、429 或 5xx 时最多尝试三次，按指数退避，并参考服务端提供的短 `Retry-After`。鉴权、余额和输出校验错误直接返回。
+- ainovel-cli 内部的 DeepSeek 调用连续出现三次可重试故障后，熔断 30 秒。冷却结束后只放行一次探测，成功后恢复。该保护覆盖直接调用和流式调用，按引擎进程计数。
+- Python 服务同一进程只运行一个续写任务。连续三次子进程失败、无已提交章节或超时会开启 30 秒的任务熔断。Harness 保留上游检查点，任务级失败由用户通过 `resume` 继续。网页任务最多运行 15 分钟。
+
 ## 本地源码和编译
 
 原版源码及许可证位于 [vendor/ainovel](vendor/ainovel)。上游提交、集成改动见 [来源记录](vendor/ainovel.UPSTREAM.md)。当前 Mac 已编译好 `bin/ainovel-cli`。换机器时从项目根目录运行：

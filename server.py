@@ -10,7 +10,8 @@ from urllib.parse import urlsplit
 
 from src.demo import DemoAgents, EXAMPLES
 from src.pipeline import generate_scene
-from src.novel import find_chapters, preview_brief, preview_scene, write_novel
+from src.harness import Harness
+from src.novel import NovelFailure, find_chapters, preview_brief, preview_scene
 
 
 ROOT = Path(__file__).resolve().parent
@@ -28,9 +29,9 @@ def json_bytes(data):
 
 
 class GameHandler(BaseHTTPRequestHandler):
-    def __init__(self, *args, agents, api_key='', **kwargs):
+    def __init__(self, *args, agents, harness, **kwargs):
         self.agents = agents
-        self.api_key = api_key
+        self.harness = harness
         super().__init__(*args, **kwargs)
 
     def reply(self, status, mime, body):
@@ -48,7 +49,7 @@ class GameHandler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path == "/api/fixture":
             fixture = {key: FIXTURE[key] for key in ("title", "summary", "sourceScene", "assets", "characters")}
-            return self.reply_json(200, {**fixture, "demo": not self.api_key, "examples": EXAMPLES})
+            return self.reply_json(200, {**fixture, "demo": not self.harness.api_key, "examples": EXAMPLES})
         if path not in FILES:
             return self.reply_json(404, {"error": "没有找到页面。"})
         filename, mime = FILES[path]
@@ -102,7 +103,7 @@ class GameHandler(BaseHTTPRequestHandler):
 
         try:
             result = (
-                self.generate_novel(instruction, on_stage) if self.api_key
+                self.generate_novel(instruction, on_stage) if self.harness.api_key
                 else generate_scene(self.agents, FIXTURE, instruction, on_stage)
             )
             send({"type": "result", "result": result})
@@ -125,15 +126,13 @@ class GameHandler(BaseHTTPRequestHandler):
 
         with (workspace / "ainovel.log").open("wb") as log:
             try:
-                output = write_novel(self.api_key, workspace, brief, timeout=900, output=log)
+                output = self.harness.run_novel(workspace, brief, timeout=900, log=log)
             except TimeoutExpired:
                 raise RuntimeError(f"续写超时。可从 runs/{workspace.name} 恢复运行。") from None
-            except RuntimeError as error:
+            except NovelFailure as error:
                 raise RuntimeError(f"{error} runs/{workspace.name}/ainovel.log") from None
 
         chapters = find_chapters(output)
-        if not chapters:
-            raise RuntimeError(f"尚无已提交的章节，请查看 runs/{workspace.name}/ainovel.log。")
         book = chapters[0].parent.parent
         reviews = []
         for path in sorted((book / "reviews").glob("*.json")):
@@ -167,7 +166,7 @@ def main():
     load_local_config()
     api_key = os.getenv("DEEPSEEK_API_KEY", "").strip()
     port = int(os.getenv("GAL_PORT", "4173"))
-    with ThreadingHTTPServer(("127.0.0.1", port), partial(GameHandler, agents=DemoAgents(), api_key=api_key)) as server:
+    with ThreadingHTTPServer(("127.0.0.1", port), partial(GameHandler, agents=DemoAgents(), harness=Harness(api_key))) as server:
         mode = "ainovel-cli · DeepSeek V4.1 Flash" if api_key else "离线演示"
         print(f"GalWithoutLimit · http://127.0.0.1:{server.server_port} · {mode}", flush=True)
         try:

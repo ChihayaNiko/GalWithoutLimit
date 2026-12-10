@@ -4,9 +4,9 @@ import subprocess
 from pathlib import Path
 
 from server import load_local_config
-from src.deepseek import DeepSeek
-from src.gal_import import build_markdown, extract_notes, scan_folder
-from src.novel import find_chapters, write_novel
+from src.gal_import import scan_folder
+from src.harness import Harness
+from src.novel import find_chapters
 
 
 def main():
@@ -15,10 +15,13 @@ def main():
     scan = commands.add_parser("scan", help="检查可读取的文本、插画和打包文件")
     scan.add_argument("game", type=Path)
     capture = commands.add_parser("import", help="提取人物、关系、剧情和写作要求到 Markdown")
-    capture.add_argument("game", type=Path)
-    capture.add_argument("markdown", type=Path)
-    capture.add_argument("--requirements", type=Path, help="用户补充写作要求，使用 UTF-8 Markdown")
-    for command in (scan, capture):
+    run = commands.add_parser("run", help="导入 Galgame，落盘 Markdown，然后启动写作引擎")
+    for command in (capture, run):
+        command.add_argument("game", type=Path)
+        command.add_argument("markdown", type=Path)
+        command.add_argument("--requirements", type=Path, help="用户补充写作要求，使用 UTF-8 Markdown")
+    run.add_argument("workspace", type=Path)
+    for command in (scan, capture, run):
         command.add_argument("--encoding", help="指定游戏文本编码，例如 cp932 或 gb18030")
     novel = commands.add_parser("write", help="用原版 ainovel-cli 读取 Markdown，启动新小说")
     novel.add_argument("markdown", type=Path)
@@ -29,15 +32,15 @@ def main():
     load_local_config()
 
     try:
-        key = os.getenv("DEEPSEEK_API_KEY", "").strip()
+        harness = Harness(os.getenv("DEEPSEEK_API_KEY", "").strip())
         if args.command in ("write", "resume"):
-            output = write_novel(key, args.workspace, getattr(args, "markdown", None))
+            output = harness.run_novel(args.workspace, getattr(args, "markdown", None))
             chapters = find_chapters(output)
             print(f"输出：{output}（{len(chapters)} 章）")
             return
 
-        fragments, images, skipped = scan_folder(args.game, args.encoding)
         if args.command == "scan":
+            fragments, images, skipped = scan_folder(args.game, args.encoding)
             print(f"{len(fragments)} 个文本片段、{len(images)} 张插画、{len(skipped)} 个跳过文件")
             for fragment in fragments:
                 print(f"{fragment['id']}  {fragment['path']}:{fragment['lines']}")
@@ -47,20 +50,15 @@ def main():
                 print(f"跳过  {path} · {reason}")
             return
 
-        if not fragments:
-            raise ValueError("没有找到可读取的剧情文本，请先导出游戏资源。可用 scan 检查。")
-        if not key:
-            raise ValueError("请在项目 .env 中配置 DEEPSEEK_API_KEY。")
-        target = args.markdown.expanduser().resolve()
-        if target.exists():
-            raise ValueError("目标 Markdown 已存在，请选择新文件名或先备份该文件。")
-        requirements = args.requirements.read_text(encoding="utf-8") if args.requirements else ""
-        notes = extract_notes(DeepSeek(key), fragments)
-        markdown = build_markdown(args.game.resolve().name, notes, fragments, images, skipped, requirements)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with target.open("x", encoding="utf-8") as output:
-            output.write(markdown)
-        print(target)
+        options = {"encoding": args.encoding, "requirements": args.requirements}
+        if args.command == "run":
+            output = harness.run_game(
+                args.game, args.markdown, args.workspace, **options,
+                on_import=lambda brief: print(brief, flush=True),
+            )
+            print(f"输出：{output}（{len(find_chapters(output))} 章）")
+        else:
+            print(harness.import_game(args.game, args.markdown, **options))
     except (OSError, RuntimeError, ValueError, LookupError, subprocess.TimeoutExpired) as error:
         parser.exit(1, f"{error}\n")
 

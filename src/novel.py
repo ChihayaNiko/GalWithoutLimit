@@ -6,10 +6,15 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from .deepseek import ENDPOINT, MODEL
+from .skills import novel_skills
 
 
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = ROOT / "bin/ainovel-cli"
+
+
+class NovelFailure(RuntimeError):
+    pass
 
 
 def write_novel(api_key, workspace, brief=None, *, binary=BINARY, timeout=None, output=None):
@@ -45,15 +50,21 @@ def write_novel(api_key, workspace, brief=None, *, binary=BINARY, timeout=None, 
     }
     env = os.environ.copy()
     env.pop("DEEPSEEK_API_KEY", None)
-    with NamedTemporaryFile(mode="w", encoding="utf-8", suffix=".json") as settings:
+    with (
+        NamedTemporaryFile(mode="w", encoding="utf-8", suffix=".json") as settings,
+        NamedTemporaryFile(mode="w", encoding="utf-8", suffix=".json") as skills,
+    ):
         json.dump(config, settings)
         settings.flush()
+        json.dump(novel_skills(), skills, ensure_ascii=False)
+        skills.flush()
         env["GALWITHOUTLIMIT_AINOVEL_CONFIG"] = settings.name
+        env["GALWITHOUTLIMIT_AINOVEL_SKILLS"] = skills.name
         completed = subprocess.run(
             command, cwd=workspace, env=env, timeout=timeout, stdout=output, stderr=output,
         )
     if completed.returncode:
-        raise RuntimeError(f"ainovel-cli 退出码 {completed.returncode}，请查看运行日志。")
+        raise NovelFailure(f"ainovel-cli 退出码 {completed.returncode}，请查看运行日志。")
     return workspace / "output" / "novel"
 
 

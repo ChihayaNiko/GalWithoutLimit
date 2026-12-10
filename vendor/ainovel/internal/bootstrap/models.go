@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/voocel/agentcore"
 	"github.com/voocel/agentcore/llm"
@@ -397,6 +399,9 @@ func createModelFromConfig(providerKey, model string, pc ProviderConfig, cache m
 	var modelClient agentcore.ChatModel = m
 	if providerType == "openai" {
 		modelClient = &openAICacheModel{LiteLLMAdapter: m}
+	}
+	if providerType == "deepseek" && os.Getenv("GALWITHOUTLIMIT_AINOVEL_CONFIG") != "" {
+		modelClient = &galCircuitModel{LiteLLMAdapter: m, circuit: providerCircuit{now: time.Now}}
 	}
 	cache[cacheKey] = modelClient
 	return modelClient, nil

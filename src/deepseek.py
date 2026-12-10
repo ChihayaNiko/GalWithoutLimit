@@ -7,6 +7,13 @@ MODEL = "deepseek-flash"
 ENDPOINT = "https://api.deepseek.com/chat/completions"
 
 
+class ProviderFailure(RuntimeError):
+    def __init__(self, message, *, transient=False, retry_after=0):
+        super().__init__(message)
+        self.transient = transient
+        self.retry_after = retry_after
+
+
 class DeepSeek:
     def __init__(self, api_key, endpoint=ENDPOINT):
         self.api_key = api_key
@@ -39,9 +46,15 @@ class DeepSeek:
                 content = choice["message"]["content"]
             except HTTPError as error:
                 detail = "请检查 DEEPSEEK_API_KEY。" if error.code == 401 else ""
-                raise RuntimeError(f"{role}：DeepSeek 返回 HTTP {error.code}。{detail}") from None
+                delay = error.headers.get("Retry-After", "")
+                delay = int(delay) if delay.isdecimal() and len(delay) <= 8 else 0
+                raise ProviderFailure(
+                    f"{role}：DeepSeek 返回 HTTP {error.code}。{detail}",
+                    transient=error.code in (408, 429) or 500 <= error.code <= 599,
+                    retry_after=delay,
+                ) from None
             except (URLError, TimeoutError, OSError):
-                raise RuntimeError(f"{role}：DeepSeek 连接失败或超时。") from None
+                raise ProviderFailure(f"{role}：DeepSeek 连接失败或超时。", transient=True) from None
             except (ValueError, KeyError, IndexError, TypeError):
                 raise RuntimeError(f"{role}：DeepSeek 响应格式无效。") from None
 

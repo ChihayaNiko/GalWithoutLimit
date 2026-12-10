@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -119,6 +120,11 @@ func runWithConfig(cfg bootstrap.Config, opts cliOptions, args []string) {
 	// 否则默认配置下 <书目录>/style/ 的本书级文风覆盖永远不会被加载。
 	cfg.FillDefaults()
 	bundle := assets.Load(cfg.Style, assets.DefaultLoadOptions(cfg.OutputDir))
+	if path := os.Getenv("GALWITHOUTLIMIT_AINOVEL_SKILLS"); path != "" {
+		if err := addGalgameSkills(&bundle.Prompts, path); err != nil {
+			die("skills: %v", err)
+		}
+	}
 	if opts.Headless {
 		prompt, err := loadPrompt(opts)
 		if err != nil {
@@ -135,6 +141,34 @@ func runWithConfig(cfg bootstrap.Config, opts cliOptions, args []string) {
 	if err := tui.Run(cfg, bundle, versionInfo()); err != nil {
 		die("error: %v", err)
 	}
+}
+
+// addGalgameSkills supplements the upstream prompts without replacing their protocols.
+func addGalgameSkills(prompts *assets.Prompts, path string) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var skills map[string]string
+	if err := json.Unmarshal(raw, &skills); err != nil {
+		return err
+	}
+	targets := map[string][]*string{
+		"architect": {&prompts.ArchitectShort, &prompts.ArchitectLong},
+		"writer":    {&prompts.Writer},
+		"editor":    {&prompts.Editor},
+		"arbiter":   {&prompts.ArbiterPlanStart, &prompts.ArbiterIntervention, &prompts.ArbiterFailure},
+	}
+	for role, group := range targets {
+		skill := strings.TrimSpace(skills[role])
+		if skill == "" {
+			return fmt.Errorf("missing skill for %s", role)
+		}
+		for _, prompt := range group {
+			*prompt += "\n\n## GalWithoutLimit · " + role + "\n\n" + skill
+		}
+	}
+	return nil
 }
 
 type cliOptions struct {
