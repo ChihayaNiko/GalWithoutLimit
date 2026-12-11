@@ -1,10 +1,12 @@
 import json
+from contextvars import ContextVar
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 
 MODEL = "deepseek-flash"
 ENDPOINT = "https://api.deepseek.com/chat/completions"
+usage_sink = ContextVar("deepseek_usage_sink", default=None)
 
 
 class ProviderFailure(RuntimeError):
@@ -42,6 +44,9 @@ class DeepSeek:
             try:
                 with urlopen(request, timeout=55) as response:
                     payload = json.load(response)
+                sink = usage_sink.get()
+                if sink is not None and isinstance(payload, dict) and isinstance(payload.get("usage"), dict):
+                    sink(payload["usage"])
                 choice = payload["choices"][0]
                 content = choice["message"]["content"]
             except HTTPError as error:

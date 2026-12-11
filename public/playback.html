@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GalWithoutLimit</title>
+  <link rel="stylesheet" href="/style.css">
+  <!-- PLAYER -->
+</head>
+<body>
+<main>
+  <section class="reader standalone" id="reader" aria-label="剧情阅读">
+    <img id="art" alt="" hidden>
+    <div class="shade"></div>
+    <div class="scene-meta"><span id="location"></span></div>
+    <div class="dialogue">
+      <h1 id="scene-title"></h1>
+      <div class="line" id="dialogue-line" aria-live="polite" tabindex="-1">
+        <strong id="speaker"></strong><p id="line"></p>
+      </div>
+      <div class="choices" id="choices" role="group" aria-label="剧情选项" hidden></div>
+      <nav class="reader-controls" aria-label="对白翻页">
+        <button type="button" id="prev" aria-label="上一段">←</button>
+        <span id="counter"></span>
+        <button type="button" id="next" aria-label="下一段">→</button>
+      </nav>
+    </div>
+  </section>
+</main>
+</body>
+</html>

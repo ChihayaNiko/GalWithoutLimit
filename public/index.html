@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>GalWithoutLimit · 雨夜末班车</title>
   <link rel="stylesheet" href="/style.css">
+  <script defer src="/player.js"></script>
   <script type="module" src="/app.js"></script>
 </head>
 <body>
@@ -56,6 +57,8 @@
             <li id="step-cot" hidden>编排台词</li>
           </ol>
           <p id="status" role="status"></p>
+          <p id="usage" class="subtle"></p>
+          <button type="button" id="retry" hidden>继续上次任务</button>
         </div>
         <details id="report" hidden>
           <summary>查看审核记录</summary>
@@ -63,6 +66,45 @@
         </details>
       </aside>
     </div>
+    <section class="studio" aria-labelledby="case-title">
+      <h2 id="case-title">同一个愿望，两种结局</h2>
+      <p id="case-wish"></p>
+      <div id="case-routes" class="case-routes"></div>
+      <p class="subtle">原创预制样片，支持离线试玩与导出。</p>
+    </section>
+
+    <details class="studio" id="snapshot-panel">
+      <summary>结局快照</summary>
+      <label class="branch-option"><input type="checkbox" id="use-snapshot"> 下次生成使用此快照</label>
+      <div class="snapshot-fields" id="snapshot-fields"></div>
+      <label class="file-label">载入当前路线的文本摘录 <input type="file" id="evidence-file" accept=".txt,.md,text/plain,text/markdown"></label>
+      <p class="subtle" id="snapshot-status" role="status"></p>
+    </details>
+
+    <section class="studio" id="review-studio" aria-labelledby="review-title" hidden>
+      <h2 id="review-title">逐句审稿</h2>
+      <p id="review-route" class="subtle"></p>
+      <div class="studio-actions">
+        <button type="button" id="preview-draft">试玩当前稿</button>
+        <button type="button" id="audit-draft">核对原作依据</button>
+        <button type="button" id="export-draft">下载网页试玩包</button>
+      </div>
+      <p id="studio-status" class="subtle" role="status"></p>
+      <ol id="audit-issues"></ol>
+      <details class="background-editor">
+        <summary>绑定场景背景</summary>
+        <label>场景 <select id="background-location"></select></label>
+        <label>图片 <input type="file" id="background-file" accept="image/jpeg,image/png,image/webp"></label>
+        <button type="button" id="remove-background">移除自定义背景</button>
+        <p class="subtle">每张图片最多 2 MB，自定义背景会随试玩包导出。</p>
+      </details>
+      <div id="draft-lines" class="draft-lines"></div>
+      <form id="rewrite-form">
+        <label for="rewrite-instruction">重写选中的台词</label>
+        <textarea id="rewrite-instruction" rows="2" maxlength="1200" required placeholder="让她先试探对方，再提出邀请。"></textarea>
+        <button type="submit" id="rewrite-draft">重写选区</button>
+      </form>
+    </section>
   </main>
 </body>
 </html>

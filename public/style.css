@@ -52,3 +52,30 @@ summary { cursor: pointer; color: var(--accent); }
 .choices button { text-align: left; color: #eee9dc; background: #18251ff0; border: 1px solid #eac48280; border-radius: 6px; padding: 8px 12px; overflow-wrap: anywhere; }
 .branch-option { display: flex; align-items: center; gap: 6px; margin-bottom: 14px; font-size: 13px; font-weight: 500; color: #c5d0c5; }
 .branch-option input { accent-color: var(--accent); }
+.standalone { max-width: 960px; margin: auto; min-height: min(70vh, 650px); }
+.dialogue h1 { margin: 0 0 16px; color: #d7c8ad; font-size: 20px; }
+.studio { margin-top: 25px; padding: clamp(18px, 3vw, 29px); background: #1b2420; border: 1px solid var(--border); border-radius: 13px; }
+.studio h2 { margin: 0 0 12px; font-size: 20px; }
+.studio h3 { margin: 0; font-size: 16px; }
+.studio summary { font-weight: 650; font-size: 17px; }
+.studio[open] summary { margin-bottom: 18px; }
+.subtle, .studio p { color: #bcc6bc; font-size: 13px; line-height: 1.6; }
+.case-routes, .snapshot-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.case-routes article, .draft-row { padding: 15px; border: 1px solid var(--border); border-radius: 8px; min-width: 0; }
+.case-routes blockquote { margin: 10px 0 14px; padding-left: 11px; border-left: 2px solid var(--accent); line-height: 1.6; }
+.studio button, #retry { border: 1px solid #52645a; border-radius: 6px; background: #26332d; color: #eee9dc; padding: 7px 11px; }
+.studio label { display: block; color: #d7dccf; font-size: 13px; }
+.studio .branch-option { display: flex; }
+.snapshot-fields input, .snapshot-fields textarea { margin-top: 6px; }
+.snapshot-fields input { width: 100%; background: #131b17; border: 1px solid #3b4840; color: #eee9dc; border-radius: 7px; padding: 8px; font: inherit; }
+.studio .file-label { margin-top: 12px; overflow-wrap: anywhere; }
+.studio-actions { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.draft-lines { display: grid; gap: 8px; }
+.draft-row textarea, #rewrite-form textarea { margin: 6px 0; }
+.draft-row span { font-size: 13px; color: var(--accent); }
+#rewrite-form { margin-top: 16px; }
+#audit-issues { font-size: 14px; line-height: 1.65; }
+@media (max-width: 620px) { .case-routes, .snapshot-fields { grid-template-columns: 1fr; } }
+.background-editor { margin: 14px 0; }
+.background-editor label { margin: 8px 0; }
+.background-editor select { max-width: 75%; }

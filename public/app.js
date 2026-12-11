@@ -1,67 +1,15 @@
+import {metricsText, setupStudio} from '/studio.js';
+
 const get = id => document.getElementById(id);
 const stages = ['intent', 'story', 'audit', 'cot'];
 const stageNames = ['指令 Agent 正在整理玩家意图', '剧情 Agent 正在写作和匹配插画', '审核 Agent 正在检查剧情与文字'];
 const issueNames = { logic: '逻辑', intent: '指令', asset: '插画', copy: '文字', format: '格式' };
 let fixture;
-let scene;
-let history = [];
-
-function renderLine() {
-  const [location, speaker, text, next] = scene.nodes[history.at(-1)];
-  const asset = fixture.assets.find(item => item.id === location || item.location === location);
-  const art = get('art');
-  if (asset) {
-    if (art.getAttribute('src') !== asset.path) {
-      art.hidden = false;
-      art.src = asset.path;
-    }
-    art.alt = asset.description;
-  } else {
-    art.hidden = true;
-    art.removeAttribute('src');
-    art.alt = '';
-  }
-  get('location').textContent = asset?.location || location;
-  get('location').hidden = !location;
-  get('speaker').textContent = speaker;
-  get('line').textContent = text;
-  const options = scene.choices?.[history.at(-1)] ?? [];
-  const choices = get('choices');
-  choices.replaceChildren();
-  choices.hidden = options.length === 0;
-  for (const {label, target} of options) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = label;
-    button.addEventListener('click', () => {
-      history.push(target);
-      renderLine();
-      get('dialogue-line').focus({preventScroll: true});
-    });
-    choices.append(button);
-  }
-  get('counter').textContent = scene.choices
-    ? '第 ' + history.length + ' 段'
-    : history.length + ' / ' + Object.keys(scene.nodes).length;
-  get('prev').disabled = history.length === 1;
-  get('next').disabled = next === null || options.length > 0;
-}
-
-function showScene(nextScene, isSource) {
-  scene = nextScene.nodes ? nextScene : {
-    title: nextScene.title,
-    start: '0',
-    nodes: Object.fromEntries(nextScene.lines.map(({speaker, text}, index, lines) => [
-      String(index), [nextScene.asset?.id || '', speaker, text, index + 1 < lines.length ? String(index + 1) : null],
-    ])),
-  };
-  history = [scene.start];
-  get('scene-title').textContent = scene.title;
-  get('source').hidden = isSource;
-  renderLine();
-}
+let studio;
+const {showScene, setAssets, playerScene} = createPlayer(get);
 
 function showSource() {
+  setAssets(fixture.assets);
   showScene({
     title: '原剧情',
     lines: fixture.sourceScene.lines,
@@ -123,33 +71,45 @@ async function consume(response, handler) {
   if (buffer) handler(JSON.parse(buffer));
 }
 
-get('art').addEventListener('error', () => { get('art').hidden = true; });
-get('prev').addEventListener('click', () => {
-  if (history.length > 1) { history.pop(); renderLine(); }
-});
-get('next').addEventListener('click', () => {
-  if (get('next').disabled) return;
-  const next = scene?.nodes[history.at(-1)]?.[3];
-  if (next != null) { history.push(next); renderLine(); }
-});
 get('source').addEventListener('click', showSource);
-get('generate').addEventListener('submit', async event => {
-  event.preventDefault();
-  if (!fixture || get('submit').disabled) return;
+function displayDraft(scene, sampleAssets, backgrounds = {}) {
+  const custom = Object.entries(backgrounds).map(([id, path]) => ({id, path, description: id}));
+  setAssets([...custom, ...(sampleAssets ? fixture.assets : [])]);
+  showScene(scene, false);
+}
+
+async function generate(retry) {
+  if (!studio || get('submit').disabled || studio.isBusy()) return;
+  let request;
+  try {
+    request = retry ? {job: studio.getJob()} : {
+      instruction: get('instruction').value, branches: get('branches').checked, ...studio.generationOptions(),
+    };
+  } catch (error) {
+    get('status').textContent = error.message;
+    return;
+  }
   get('submit').disabled = true;
-  get('report').hidden = true;
+  get('retry').hidden = true;
+  studio.generationBusy(true);
   setStage(null);
   const status = get('status');
-  status.textContent = '正在启动续写…';
+  status.textContent = retry ? '正在恢复任务…' : '正在启动续写…';
+  get('usage').textContent = '';
   let result;
+  let receivedJob = false;
   try {
-    const response = await fetch('/api/generate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ instruction: get('instruction').value, branches: get('branches').checked })
+    const response = await fetch(retry ? '/api/retry' : '/api/generate', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(request),
     });
     await consume(response, message => {
       if (message.type === 'error') throw new Error(message.message);
+      if (message.type === 'job') {
+        studio.setJob(message.job);
+        receivedJob = true;
+      }
+      if (message.type === 'metrics') get('usage').textContent = metricsText(message.metrics);
       if (message.type === 'stage') {
         setStage(message.stage);
         status.textContent = fixture.demo
@@ -165,27 +125,37 @@ get('generate').addEventListener('submit', async event => {
     if (!result) throw new Error('连接中断，没有收到完整的生成结果。');
     showReport(result);
     if (result.scene) {
-      showScene(result.scene, false);
+      displayDraft(result.scene, result.sampleAssets ?? true);
+      studio.setDraft(playerScene(), result.snapshot, result.sampleAssets ?? true);
+      studio.setJob(null);
       stages.forEach(id => { get('step-' + id).dataset.state = 'done'; get('step-' + id).removeAttribute('aria-current'); });
-      status.textContent = result.engine
-        ? '续篇剧本已生成。'
-        : '续篇已通过审核。';
+      status.textContent = result.engine ? '续篇剧本已生成。' : '续篇已通过审核。';
+      get('usage').textContent = metricsText(result.metrics);
     } else {
       setStage(null);
       status.textContent = '两轮后仍有待修订的问题。';
     }
   } catch (error) {
     setStage(null);
-    status.textContent = error.message;
+    status.textContent = error.message + (receivedJob ? ' 可继续该任务。' : '');
   } finally {
     get('submit').disabled = false;
+    get('retry').hidden = fixture.demo || !studio.getJob();
+    studio.generationBusy(false);
   }
+}
+
+get('generate').addEventListener('submit', event => {
+  event.preventDefault();
+  generate(false);
 });
+get('retry').addEventListener('click', () => generate(true));
 
 try {
   const response = await fetch('/api/fixture');
   if (!response.ok) throw new Error('无法读取测试素材。');
   fixture = await response.json();
+  setAssets(fixture.assets);
   get('game-title').textContent = fixture.title;
   get('summary').textContent = fixture.summary;
   get('mode').textContent = fixture.demo ? '离线演示' : 'ainovel-cli · DeepSeek V4.1 Flash';
@@ -200,6 +170,9 @@ try {
     get('examples').append(button);
   });
   showSource();
+  studio = setupStudio(fixture, displayDraft);
+  studio.restore();
+  get('retry').hidden = fixture.demo || !studio.getJob();
 } catch (error) {
   get('status').textContent = error.message;
   get('submit').disabled = true;
