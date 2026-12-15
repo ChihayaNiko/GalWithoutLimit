@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -14,6 +15,9 @@ from src.novel import BINARY, find_chapters, write_novel
 
 class IntegrationTest(unittest.TestCase):
     def setUp(self):
+        proxy = patch.dict(os.environ, {"NO_PROXY": "127.0.0.1,localhost"})
+        proxy.start()
+        self.addCleanup(proxy.stop)
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         self.root = Path(scratch.name).resolve()
@@ -80,17 +84,35 @@ class IntegrationTest(unittest.TestCase):
         brief.write_text("# 源剧情\n人物许澄。", encoding="utf-8")
         completed = subprocess.CompletedProcess([], 0)
 
+        paths = []
+
         def run(argv, **options):
             self.assertEqual(argv, [str(binary), "--headless", "--prompt-file", str(brief)])
             self.assertEqual(options["cwd"], self.root / "book")
             settings = Path(options["env"]["GALWITHOUTLIMIT_AINOVEL_CONFIG"])
-            self.assertEqual(settings.stat().st_mode & 0o777, 0o600)
-            self.assertEqual(json.loads(settings.read_text())["model"], "deepseek-flash")
+            skills = Path(options["env"]["GALWITHOUTLIMIT_AINOVEL_SKILLS"])
+            paths.extend([settings, skills])
+            if os.name == "nt":
+                check = """
+                $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+                foreach ($file in $env:GALWITHOUTLIMIT_AINOVEL_CONFIG, $env:GALWITHOUTLIMIT_AINOVEL_SKILLS) {
+                    $rules = [IO.File]::GetAccessControl($file).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
+                    if ($rules.Count -ne 1 -or $rules[0].IdentityReference.Value -ne $sid) { exit 1 }
+                }
+                """
+                subprocess.run(["powershell.exe", "-NoProfile", "-Command", check],
+                               env=options["env"], check=True)
+            else:
+                for path in paths:
+                    self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(json.loads(settings.read_text(encoding="utf-8"))["model"], "deepseek-flash")
+            self.assertIn("arbiter", json.loads(skills.read_text(encoding="utf-8")))
             return completed
 
         binary.touch(mode=0o700)
-        with patch("src.novel.subprocess.run", side_effect=run):
+        with patch("src.novel.run_engine", side_effect=run):
             output = write_novel("test-key", self.root / "book", brief, binary=binary)
+        self.assertTrue(paths and all(not path.exists() for path in paths))
         chapter = output / "示例" / "chapters" / "01.md"
         chapter.parent.mkdir(parents=True)
         chapter.write_text("# 夜雨\n\n她推开了门。\n\n插画：platform\n", encoding="utf-8")

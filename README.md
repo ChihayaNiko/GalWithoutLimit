@@ -46,7 +46,14 @@ Writer 用明确角色归属的对白推进场景，章节提交后 CoT 将其�
 
 ## 本地源码和编译
 
-原版源码及许可证位于 [vendor/ainovel](vendor/ainovel)。上游提交、集成改动见 [来源记录](vendor/ainovel.UPSTREAM.md)。当前 Mac 已编译好 `bin/ainovel-cli`。换机器时从项目根目录运行：
+原版源码及许可证位于 [vendor/ainovel](vendor/ainovel)。上游提交、集成改动见 [来源记录](vendor/ainovel.UPSTREAM.md)。Windows 下在项目根目录使用 PowerShell 编译，需 Go 1.25.5 或更高版本。
+
+```powershell
+go -C vendor/ainovel build -o ../../bin/ainovel-cli.exe ./cmd/ainovel-cli
+.\bin\ainovel-cli.exe --version
+```
+
+macOS 和 Linux 使用以下命令。
 
 ```sh
 mkdir -p bin
@@ -92,6 +99,25 @@ Python 测试覆盖离线预览、来源校验、本地文件导入与真实 ain
 ### 给 Unity 等播放器的数据接口
 
 试玩包内的 `story.json` 使用 UTF-8，根对象有 `schemaVersion: 1`、`scene` 和 `assets`。播放器从 `scene.start` 开始，按 ID 读取 `scene.nodes` 中的四元组。普通节点跳到第四项，`null` 表示结束。有 `scene.choices[nodeId]` 时显示其中的 `label` 并跳到选项的 `target`。 `assets` 将节点的场景字段映射为相对试玩包根目录的背景路径。路径缺失时可显示默认背景。这个协议供后续 Unity Demo 复用。
+
+## Windows 窗口采集与文本理解
+
+在游戏窗口打开且未最小化时，在项目根目录用 PowerShell 运行。以下以《千恋＊万花》的进程名为例，其他游戏请替换进程名。需要 Windows PowerShell 5.1 和对应语言的 Windows OCR。
+
+```powershell
+$game = Get-Process -Name SenrenBanka
+python gal.py observe $game.Id --seconds 30
+```
+
+采集期间正常游玩。每次运行会在 `runs/observe-*` 中保存窗口截图、带时间和截图名的 `frames.jsonl` 及整理后的 `transcript.txt`。OCR 文字或画面大幅变化时保存新帧。截图含界面和人物，OCR 可能误读或漏行。
+
+配置 `DEEPSEEK_API_KEY` 后，追加 `--analyze` 可在采集完成后启动文本理解 Agent。也可运行 `python gal.py read-observation runs/采集目录名` 重新分析。该步骤将 OCR 文字、时间戳、帧文件名和上一批摘要发送给 DeepSeek，图片保存在本地。`reading.json` 包含摘要、事件及来源帧。菜单、未知内容和剧情分别标注，使用前可对照原图核实。
+
+已登录 Codex CLI 的用户可以在 PowerShell 中执行 `python gal.py observe $game.Id --seconds 30 --analyze --reader codex`。已有采集可用 `python gal.py read-observation runs/采集目录名 --reader codex` 重放。该选项会把 OCR 文本、帧标识、时间、画面变化标记和上一批摘要发送至 Codex，截图仅保存在本地。它仅用于文本理解，联网续写仍需配置 DeepSeek。
+
+《千恋＊万花》额外识别窗口下方的对白区。采集后打开同目录的 `review.html`，点击截图或来源文件名检查原图。`timeline.json` 保存本地去重结果。未启用模型时，`memory.md` 包含候选摘录，姓名牌缺字及菜单留在回看页。
+
+使用其他文本 Agent 时，将 `frames.jsonl` 和 `skills/gal-reader/SKILL.md` 交给它，将返回的 JSON 对象或分批对象数组保存为 `agent-response.json`。执行 `python gal.py read-observation runs/采集目录名 --response runs/采集目录名/agent-response.json` 校验来源并更新回看页与剧情记忆。可在网页「结局快照」中用「载入当前路线的文本摘录」打开核对过的 `memory.md`。
 
 ## 换电脑继续开发
 

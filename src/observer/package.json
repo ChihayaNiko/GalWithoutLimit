@@ -1,0 +1,5 @@
+{
+  "dependencies": {
+    "loopback-capture": "5.0.0"
+  }
+}

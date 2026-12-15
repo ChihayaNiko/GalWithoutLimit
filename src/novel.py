@@ -2,14 +2,15 @@ import json
 import os
 import subprocess
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from subprocess import run as run_engine
+from tempfile import TemporaryDirectory
 
 from .deepseek import ENDPOINT, MODEL
 from .skills import novel_skills
 
 
 ROOT = Path(__file__).resolve().parents[1]
-BINARY = ROOT / "bin/ainovel-cli"
+BINARY = ROOT / "bin" / ("ainovel-cli.exe" if os.name == "nt" else "ainovel-cli")
 
 
 class NovelFailure(RuntimeError):
@@ -49,17 +50,33 @@ def write_novel(api_key, workspace, brief=None, *, binary=BINARY, timeout=None, 
     }
     env = os.environ.copy()
     env.pop("DEEPSEEK_API_KEY", None)
-    with (
-        NamedTemporaryFile(mode="w", encoding="utf-8", suffix=".json") as settings,
-        NamedTemporaryFile(mode="w", encoding="utf-8", suffix=".json") as skills,
-    ):
-        json.dump(config, settings)
-        settings.flush()
-        json.dump(novel_skills(), skills, ensure_ascii=False)
-        skills.flush()
-        env["GALWITHOUTLIMIT_AINOVEL_CONFIG"] = settings.name
-        env["GALWITHOUTLIMIT_AINOVEL_SKILLS"] = skills.name
-        completed = subprocess.run(
+    with TemporaryDirectory(prefix="gal-engine-") as directory:
+        private = Path(directory)
+        if os.name == "nt":
+            # Restrict the directory before writing any credentials.
+            restrict = """
+            $ErrorActionPreference = 'Stop'
+            $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+            $acl = New-Object Security.AccessControl.DirectorySecurity
+            $acl.SetAccessRuleProtection($true, $false)
+            $rule = New-Object Security.AccessControl.FileSystemAccessRule(
+                $sid, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow')
+            $acl.AddAccessRule($rule)
+            [IO.Directory]::SetAccessControl($env:GAL_PRIVATE_DIR, $acl)
+            """
+            shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+            subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", restrict],
+                           env=dict(env, GAL_PRIVATE_DIR=directory), check=True)
+        for variable, name, data in (
+            ("GALWITHOUTLIMIT_AINOVEL_CONFIG", "config.json", config),
+            ("GALWITHOUTLIMIT_AINOVEL_SKILLS", "skills.json", novel_skills()),
+        ):
+            path = private / name
+            with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600),
+                           "w", encoding="utf-8") as stream:
+                json.dump(data, stream, ensure_ascii=False)
+            env[variable] = str(path)
+        completed = run_engine(
             command, cwd=workspace, env=env, timeout=timeout, stdout=output, stderr=output,
         )
     if completed.returncode:
