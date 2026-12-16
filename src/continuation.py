@@ -1,0 +1,60 @@
+"""Writing from a reader-reviewed brief. Never load the source library here."""
+
+from .deepseek import DeepSeek, MODEL
+
+DEMO = "原创 · 潮汐电台"
+OPENING = [
+    ["小满", "你听，收音机里有人在报明天的潮时。"],
+    ["阿澈", "这台机器没装电池。"],
+    ["小满", "先别碰调频旋钮，我记一下时间。"],
+    ["旁白", "值班室的灯闪了一下，窗外最后一班渡船已经靠岸。"],
+    ["小满", "它说十点十七分。上次报的是十点十三分。"],
+    ["阿澈", "那我们还赶得上回家的船。"],
+    ["小满", "等一下。你看这张旧船票，背面也写着十点十七分。"],
+    ["小满", "如果它再响一次，你帮我听清楚，报时的人是谁。"],
+]
+
+
+def write(data, api_key):
+    if data.get("send") is not True:
+        raise ValueError("请先核对发送内容。")
+    if not api_key:
+        raise ValueError("未配置 DeepSeek 密钥。")
+    context = {}
+    for key, limit in (("brief", 1600), ("wish", 500), ("history", 3600)):
+        value = data.get(key, "")
+        if (
+            not isinstance(value, str)
+            or len(value) > limit
+            or (key != "history" and not value.strip())
+        ):
+            raise ValueError("请检查人物摘要、续写要求和前情长度。")
+        context[key] = value.strip()
+    demo = data.get("key") == DEMO
+    prompt = (
+        "你是中文小说作者。brief 是人物与场景摘要，history 是已经写出的前情，wish 是本次方向。"
+        "只承接最后的动作，优先兑现本次要求，保持视角、人物称呼、说话习惯和时空连续。"
+        "不重复前情，不复述任务，不臆测尚未揭晓的原作信息。写约250字，分为4至7个短段落，"
+        '用自然对白推进。返回 {"paragraphs":["段落一","段落二"]}。'
+    )
+    if demo:
+        prompt += "这是原创互动小说。停在一个决定前，再加 choices 字段，提供两个互斥、具体可执行的行动短句，字符串数组。"
+    result = DeepSeek(api_key).complete("续写", prompt, context, 1400)
+    paragraphs = result.get("paragraphs")
+    if (
+        not isinstance(paragraphs, list)
+        or not 1 <= len(paragraphs) <= 16
+        or not all(
+            isinstance(x, str) and x.strip() and len(x) <= 800 for x in paragraphs
+        )
+    ):
+        raise RuntimeError("续写段落格式异常，请重试。")
+    choices = result.get("choices") if demo else []
+    if demo and (
+        not isinstance(choices, list)
+        or len(choices) != 2
+        or not all(isinstance(x, str) and x.strip() and len(x) <= 120 for x in choices)
+        or choices[0].strip() == choices[1].strip()
+    ):
+        raise RuntimeError("分支选项格式异常，请重试。")
+    return dict(paragraphs=paragraphs, choices=choices, model=MODEL)

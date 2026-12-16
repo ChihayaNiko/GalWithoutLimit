@@ -6,8 +6,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from src.demo import DemoAgents, EXAMPLES
-from src.pipeline import generate_scene
 from src.harness import Harness
 from src.deepseek import usage_sink
 from src.studio import SNAPSHOT_FIELDS, audit_scene, rewrite_lines, validate_snapshot, web_bundle
@@ -15,16 +13,10 @@ from src.web_jobs import Usage, WebJobs
 
 
 ROOT = Path(__file__).resolve().parent
-FIXTURE = json.loads((ROOT / "fixtures/last-train.json").read_text(encoding="utf-8"))
-ROUTE_CASE = json.loads((ROOT / "fixtures/route-case.json").read_text(encoding="utf-8"))
-JOBS = WebJobs(ROOT / "runs", FIXTURE)
+JOBS = WebJobs(ROOT / "runs", {"assets":[]})
 FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
-    "/app.js": ("app.js", "text/javascript; charset=utf-8"),
-    "/player.js": ("player.js", "text/javascript; charset=utf-8"),
-    "/studio.js": ("studio.js", "text/javascript; charset=utf-8"),
-    "/style.css": ("style.css", "text/css; charset=utf-8"),
-    **{asset["path"]: (asset["path"].lstrip("/"), "image/jpeg") for asset in FIXTURE["assets"]},
+    "/reading": ("index.html", "text/html; charset=utf-8"),
 }
 
 
@@ -33,8 +25,7 @@ def json_bytes(data):
 
 
 class GameHandler(BaseHTTPRequestHandler):
-    def __init__(self, *args, agents, harness, **kwargs):
-        self.agents = agents
+    def __init__(self, *args, harness, **kwargs):
         self.harness = harness
         super().__init__(*args, **kwargs)
 
@@ -51,10 +42,6 @@ class GameHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlsplit(self.path).path
-        if path == "/api/fixture":
-            fixture = {key: FIXTURE[key] for key in ("title", "summary", "sourceScene", "assets", "characters")}
-            return self.reply_json(200, {**fixture, "demo": not self.harness.api_key, "examples": EXAMPLES,
-                                         "routeCase": ROUTE_CASE, "snapshotFields": SNAPSHOT_FIELDS})
         if path not in FILES:
             return self.reply_json(404, {"error": "没有找到页面。"})
         filename, mime = FILES[path]
@@ -95,7 +82,7 @@ class GameHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlsplit(self.path).path
-        if path not in ("/api/generate", "/api/retry", "/api/export", "/api/audit", "/api/rewrite"):
+        if path not in ("/api/reading", "/api/generate", "/api/retry", "/api/export", "/api/audit", "/api/rewrite"):
             return self.reply_json(404, {"error": "没有找到页面。"})
         origin = self.headers.get("Origin")
         if origin and origin != "http://" + self.headers.get("Host", ""):
@@ -104,6 +91,9 @@ class GameHandler(BaseHTTPRequestHandler):
             return self.reply_json(415, {"error": "需要 application/json 请求。"})
         try:
             data = self.read_json(12 * 1024 * 1024) if path == "/api/export" else self.read_json()
+            if path == "/api/reading":
+                from src.reading import handle
+                return self.reply_json(200, handle(data, self.harness.api_key))
             if path == "/api/export":
                 return self.export_web(data)
             if path in ("/api/audit", "/api/rewrite"):
@@ -111,7 +101,9 @@ class GameHandler(BaseHTTPRequestHandler):
             request = self.read_instruction(data) if path == "/api/generate" else None
             if path == "/api/retry" and (not self.harness.api_key or not isinstance(data.get("job"), str)):
                 raise ValueError("需要配置模型并提供可恢复的任务编号。")
-            if request and request["snapshot"] and not self.harness.api_key:
+            if request and not request["snapshot"]:
+                raise ValueError("请先提供当前游戏的剧情快照。")
+            if request and not self.harness.api_key:
                 raise ValueError("自定义结局生成需要配置 DeepSeek。")
         except ValueError as error:
             return self.reply_json(400, {"error": str(error)})
@@ -128,14 +120,8 @@ class GameHandler(BaseHTTPRequestHandler):
             self.wfile.write(json_bytes(event) + b"\n")
             self.wfile.flush()
 
-        def on_stage(stage, attempt):
-            send({"type": "stage", "stage": stage, "attempt": attempt})
-
         try:
-            result = (
-                JOBS.run(self.harness, request, send, job=data.get("job") if path == "/api/retry" else None)
-                if self.harness.api_key else generate_scene(self.agents, FIXTURE, request["instruction"], on_stage)
-            )
+            result = JOBS.run(self.harness, request, send, job=data.get("job") if path == "/api/retry" else None)
             send({"type": "result", "result": result})
         except (BrokenPipeError, ConnectionResetError):
             return
@@ -146,7 +132,7 @@ class GameHandler(BaseHTTPRequestHandler):
             self.send_error_event(send, "续写失败，请查看本地服务日志。")
 
     def export_web(self, data):
-        assets = FIXTURE["assets"] if data.get("sampleAssets") is True else ()
+        assets = ()
         archive, missing = web_bundle(data.get("scene"), assets, ROOT / "public", data.get("backgrounds"))
         self.send_response(200)
         self.send_header("Content-Type", "application/zip")
@@ -198,13 +184,33 @@ def main():
     load_local_config()
     api_key = os.getenv("DEEPSEEK_API_KEY", "").strip()
     port = int(os.getenv("GAL_PORT", "4173"))
-    with ThreadingHTTPServer(("127.0.0.1", port), partial(GameHandler, agents=DemoAgents(), harness=Harness(api_key))) as server:
-        mode = "ainovel-cli · DeepSeek V4.1 Flash" if api_key else "离线演示"
+    with ThreadingHTTPServer(("127.0.0.1", port), partial(GameHandler, harness=Harness(api_key))) as server:
+        mode = "本地游戏续写 · DeepSeek" if api_key else "本地游戏读取"
         print(f"GalWithoutLimit · http://127.0.0.1:{server.server_port} · {mode}", flush=True)
+        from src.live_reader import watcher
+        from src.story_index import index
+        from src.reading import library
+        (ROOT/'runs').mkdir(exist_ok=True)
+        from src.game_library import catalog
+        from src.knowledge import legacy
+        catalog.start()
+        if (ROOT/'runs/senren.json').exists():
+            index.start(library)
+            watcher.start()
+            try:
+                legacy.sync(library())
+                legacy.start()
+            except Exception:
+                logging.exception("Knowledge sync")
+                legacy.state="资料同步失败"
         try:
             server.serve_forever()
         except KeyboardInterrupt:
             pass
+        finally:
+            legacy.stop()
+            watcher.stop()
+            catalog.stop()
 
 
 if __name__ == "__main__":

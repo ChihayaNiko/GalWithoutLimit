@@ -1,110 +1,249 @@
 <!doctype html>
-<html lang="zh-CN">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>GalWithoutLimit · 雨夜末班车</title>
-  <link rel="stylesheet" href="/style.css">
-  <script defer src="/player.js"></script>
-  <script type="module" src="/app.js"></script>
-</head>
-<body>
-  <header class="top">
-    <div class="brand"><span class="brand-mark" aria-hidden="true">◈</span> GalWithoutLimit</div>
-    <span id="mode" class="mode"></span>
-  </header>
-  <main>
-    <section class="intro" aria-labelledby="game-title">
-      <h1 id="game-title">雨夜末班车</h1>
-      <p id="summary"></p>
-    </section>
-    <div class="layout">
-      <section class="reader" id="reader" aria-label="剧情阅读">
-        <img id="art" alt="" hidden>
-        <div class="shade"></div>
-        <div class="scene-meta">
-          <span id="location"></span>
-          <button type="button" id="source" hidden>回看原剧情</button>
-        </div>
-        <div class="dialogue">
-          <h2 id="scene-title">原剧情</h2>
-          <div class="line" id="dialogue-line" aria-live="polite" tabindex="-1">
-            <strong id="speaker"></strong>
-            <p id="line"></p>
-          </div>
-          <div class="choices" id="choices" role="group" aria-label="剧情选项" hidden></div>
-          <nav class="reader-controls" aria-label="对白翻页">
-            <button type="button" id="prev" aria-label="上一段">←</button>
-            <span id="counter"></span>
-            <button type="button" id="next" aria-label="下一段">→</button>
-          </nav>
-        </div>
-      </section>
-      <aside>
-        <form id="generate">
-          <label for="instruction">接下来发生什么？</label>
-          <p id="hint">描述你希望看到的行动、剧情节点或想保留的秘密。</p>
-          <textarea id="instruction" required maxlength="1200" rows="5" placeholder="例如，和许澄一起去站台，寻找来人的痕迹。" aria-describedby="hint"></textarea>
-          <div id="examples" class="examples" aria-label="指令示例"></div>
-          <label class="branch-option" id="branch-option" hidden><input type="checkbox" id="branches"> 允许生成短分支</label>
-          <button class="primary" id="submit" type="submit">生成续篇 <span aria-hidden="true">↗</span></button>
-        </form>
-        <div class="process" aria-label="Agent 进度">
-          <ol>
-            <li id="step-intent">理解指令</li>
-            <li id="step-story">生成剧情</li>
-            <li id="step-audit">审核</li>
-            <li id="step-cot" hidden>编排台词</li>
-          </ol>
-          <p id="status" role="status"></p>
-          <p id="usage" class="subtle"></p>
-          <button type="button" id="retry" hidden>继续上次任务</button>
-        </div>
-        <details id="report" hidden>
-          <summary>查看审核记录</summary>
-          <div id="report-body"></div>
-        </details>
-      </aside>
-    </div>
-    <section class="studio" aria-labelledby="case-title">
-      <h2 id="case-title">同一个愿望，两种结局</h2>
-      <p id="case-wish"></p>
-      <div id="case-routes" class="case-routes"></div>
-      <p class="subtle">原创预制样片，支持离线试玩与导出。</p>
-    </section>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>本地游戏续写 · GalWithoutLimit</title>
+<style>
+*{box-sizing:border-box}body{margin:4vh auto;padding:0 20px 8vh;max-width:850px;background:#f6f3ed;color:#34302e;font:16px/1.75 system-ui}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+a,small,label,summary{color:#725949}h1,h2{font-family:serif;margin:.5em 0}h2{font-size:20px}
+section,details{background:#fffdf9;padding:18px 22px;border:1px solid #e8ded0;border-radius:16px;margin:15px 0}
+button,select,input,textarea{font:inherit;color:inherit;border:1px solid #d6c8b9;border-radius:9px;padding:7px 12px;max-width:100%;background:#fff}
+button,summary{cursor:pointer}button:disabled{opacity:.45;cursor:default}.primary{background:#77364a;color:white;border-color:#77364a}
+textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-wrap}#context{max-height:220px;overflow:auto;font-size:15px}
+#page{background:#203935;color:#f6f2de;padding:24px}#text{font:20px/2 Georgia,serif;min-height:7em}#status{color:#88394b;position:sticky;bottom:0;background:#f6f3ed;padding:6px}#choices button{margin:6px 5px 6px 0}#page button{color:#26423e}#file{width:100%}
+</style>
+<header><b>GalWithoutLimit</b><small>Qwen 3.5 · 本地分析　 /　DeepSeek · 续写</small></header>
+<h1>本地游戏续写</h1>
+<section><div class="row"><label>我的游戏 <select id="games"></select></label><button id="rescan">重新扫描</button></div>
+<p><button id="exe" class="primary">添加游戏 EXE</button> <button id="folder">仅导入剧本目录</button></p>
+<small>选择实际显示游戏窗口的程序，不会启动它。登记后自动扫描所在目录，游戏运行时识别窗口对白。目录模式只处理本地可读剧本。</small>
+<div id="report"></div></section>
+<section><div class="row"><b id="agent">检查剧情读取 Agent…</b><button id="pause">暂停观察</button></div>
+<progress id="progress" style="width:100%;accent-color:#77364a"></progress>
+<div class="row"><small id="position"></small><button class="primary" id="resume" hidden>继续上次进度</button></div>
+<small>自动模式仅在服务运行时观察已登记的游戏窗口。识别到的新对白会保存在本机，不保存截图，不调用云端。读档后请核对最后匹配的位置。</small></section>
+<div class="row"><select id="scene" aria-label="场景"></select><label>读到第 <input type="number" min="1" id="line" value="1"> 行 <span id="max"></span></label><button id="read">定位</button></div>
+<details><summary>根据游戏观察记录定位</summary><input id="file" type="file" accept=".json"><small>选择观察器生成的 timeline.json，仅在本机匹配。</small></details>
+<section><div class="row"><h2 id="work">当前场景</h2><small>最近 12 行</small></div><p id="context"></p>
+<div class="row"><label>人物 <select id="who"></select></label><button id="analyze" class="primary" disabled>用千问分析人物</button></div></section>
+<details id="lookup" hidden><summary>检索本游戏的向量库 · 仅本地</summary>
+<small>只搜索当前文件或场景中截至所选行的完整片段，每段最多六行。</small>
+<div class="row"><input id="query" maxlength="200" placeholder="输入情节或一句话" aria-label="查询剧情"><button id="search">搜索记忆</button></div>
+<p id="matches" style="white-space:pre-wrap"></p></details>
+<section id="knowledge" hidden>
+<div class="row"><h2>剧情知识库</h2><button id="extract">暂停分析</button></div>
+<small id="queue"></small>
+<details id="facts"><summary>查看本场已读内容的分析与原文依据</summary>
+<label>筛选 <select id="category"><option value="">全部</option><option value="关系">人物关系</option><option value="变化">性格与态度变化</option><option value="事件">重要事件</option></select></label>
+<div id="cards"></div>
+<small>以上是本机千问的推断，按片段完成进度展示最近 60 条。点击标题可核对原文。</small>
+</details></section>
+<div id="editor" hidden>
+<details id="sources" hidden><summary>千问参考的本地记忆</summary><div id="references" style="white-space:pre-wrap"></div></details>
+<details id="notes" open><summary>人物和前情摘要 · 可编辑</summary><textarea id="brief" rows="6" maxlength="1600" aria-label="摘要"></textarea></details>
+<section id="page" hidden><div class="row"><span id="counter"></span><button id="undo">撤回本轮</button></div><p id="text"></p>
+<div class="row"><button id="prev">上一段</button><button id="next">下一段</button></div><div id="choices"></div></section>
+<section><h2>你希望接下来发生什么？</h2>
+<textarea id="wish" rows="3" maxlength="500" placeholder="写下一个动作、一句想说的话，或希望故事走向的结局。"></textarea>
+<small>点击生成会将上方摘要、本次要求和最近 3600 字续写记录发送至 DeepSeek，消耗 API 额度。摘要可能包含原文，发送前可修改。进度保存在本浏览器。</small>
+<div class="row"><button id="go" class="primary">发送并生成后续</button><button id="clear">清除当前存档</button></div></section></div>
+<div id="status" role="status"></div>
+<script type="module">
+const $=id=>document.getElementById(id)
+const scene=$('scene'),line=$('line'),who=$('who'),brief=$('brief'),wish=$('wish')
+let game='',info,turns=[],index=0,busy=false,ready=false
+const status=s=>$('status').textContent=s
+const pos=()=>({...(game?{game}:{}),key:scene.value,n:Number(line.value),who:who.value})
+let session='',evidence=[],latest,enabled
+const slot=()=>'gal.reader.v2.'+JSON.stringify(session?{...pos(),session}:pos())
+async function call(body){
+ const res=await fetch('/api/reading',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({game,...body})})
+ const data=await res.json()
+ if(!res.ok)throw Error(data.error)
+ return data
+}
+async function run(message,fn){
+ if(busy)return
+ busy=true;status(message)
+ document.querySelectorAll('input,select,textarea,button').forEach(e=>e.disabled=true)
+ try{await fn();status('')}catch(e){status(e.message)}
+ finally{
+ busy=false
+ document.querySelectorAll('input,select,textarea,button').forEach(e=>e.disabled=false)
+ $('analyze').disabled=!ready
+ $('go').disabled=!info?.cloud
+ $('read').disabled=!scene.value
+ render()
+ }
+}
+function save(){
+ try{localStorage.setItem(slot(),JSON.stringify({brief:brief.value,turns,index,evidence,wish:wish.value}));localStorage.setItem('gal.reader.last'+game,JSON.stringify(session?{...pos(),session}:pos()))}
+ catch{throw Error('浏览器无法保存进度，请保留当前页面。')}
+}
+function restore(){
+ const data=JSON.parse(localStorage.getItem(slot())||'{}')
+ evidence=data.evidence||[];turns=data.turns||[];index=data.index||0;brief.value=data.brief||'';wish.value=data.wish||''
+ $('editor').hidden=!data.brief;$('notes').open=!turns.length
+ render()
+}
+function render(){
+ $('sources').hidden=!evidence.length
+ $('references').textContent=evidence.map(r=>'第 '+r.first+'–'+r.last+' 行\n'+r.text).join('\n\n')
+ const pages=turns.flatMap(t=>t.paragraphs)
+ $('page').hidden=!pages.length
+ $('choices').replaceChildren()
+ if(!pages.length)return
+ $('counter').textContent='第 '+(index+1)+' / '+pages.length+' 段　·　共 '+turns.length+' 轮'
+ $('text').textContent=pages[index]
+ $('prev').disabled=index===0
+ $('next').disabled=index===pages.length-1
+ if(index===pages.length-1)for(const choice of turns.at(-1).choices){
+ const b=document.createElement('button');b.textContent=choice
+ b.onclick=()=>{wish.value=choice;save();wish.focus()}
+ $('choices').append(b)
+ }
+}
+function invalidate(){$('cards').replaceChildren();knowledgeRows=[];$('matches').textContent='';$('query').value='';$('lookup').hidden=true;ready=false;$('analyze').disabled=true;$('editor').hidden=true;$('context').textContent='';who.replaceChildren();turns=[];status('')}
+async function read(person,source=""){
+ session=source
+ invalidate()
+ const max=info.scenes[scene.value];line.max=max;$('max').textContent='/ '+max
+ const data=await call(pos())
+ $('work').textContent=scene.value===info.demo?'潮汐电台 · 互动试玩':info.title+' · 文字续写'
+ $('context').textContent=data.context;$('context').scrollTop=$('context').scrollHeight
+ who.replaceChildren(...(data.cast.length?data.cast:['旁白']).map(x=>new Option(x,x)))
+ if(data.cast.includes(person))who.value=person
+ $('lookup').hidden=scene.value===info.demo
+ ready=true;restore();await getNotes()
+}
+$('search').onclick=()=>run('检索中…',async()=>{
+ const {evidence}=await call({...pos(),action:'search',query:$('query').value})
+ $('matches').textContent=evidence.map(r=>'第 '+r.first+'–'+r.last+' 行\n'+r.text).join('\n\n')||'当前进度还没有完整片段，请核对行号或等待建库。'
+})
+scene.onchange=()=>run('定位中…',async()=>{line.value=scene.value===info.demo?info.scenes[scene.value]:1;await read()})
+line.oninput=invalidate
+$('read').onclick=()=>run('定位中…',()=>read())
+who.onchange=restore
+$('file').onchange=e=>run('匹配中…',async()=>{
+ const hit=await call({timeline:JSON.parse(await e.target.files[0].text())})
+ scene.value=hit.key;line.value=hit.n;await read()
+})
+async function analyze(){
+ const data=await call({...pos(),action:'analyze'})
+ evidence=data.evidence;brief.value=data.brief;$('editor').hidden=false;$('notes').open=true;save();brief.scrollIntoView({block:'center'})
+}
+$('analyze').onclick=()=>run('千问正在本机分析人物与前情…',analyze)
+let knowledgeRows=[],paused=false
+function showCards(){
+ const chosen=$('category').value
+ const cards=knowledgeRows.filter(row=>!chosen||row.kind===chosen).map(row=>{
+ const box=document.createElement('details'),caption=document.createElement('summary')
+ caption.textContent='〔'+row.kind+'〕'+row.people.join('、')+' · '+row.summary
+ box.append(caption)
+ row.evidence.forEach(([name,text],i)=>{
+ const p=document.createElement('p')
+ p.textContent='第 '+row.refs[i]+' 行　'+name+'：'+text
+ box.append(p)
+ })
+ return box
+ })
+ $('cards').replaceChildren(...(cards.length?cards:['当前进度暂无此类记录。请等待分析，或核对已读行号。']))
+}
+async function getNotes(){
+ if(!ready||!$('facts').open||$('knowledge').hidden)return
+ const id=slot()
+ const result=await call({...pos(),action:'knowledge'})
+ if(!ready||id!==slot())return
+ if(!knowledgeRows.length||JSON.stringify(result.notes)!==JSON.stringify(knowledgeRows)){
+ knowledgeRows=result.notes;showCards()
+ }
+}
+$('category').onchange=showCards
+$('facts').ontoggle=()=>getNotes().catch(e=>status(e.message))
+$('extract').onclick=()=>run('更新后台队列…',async()=>{
+ await call({action:'knowledge-toggle',enabled:paused})
+ await refresh()
+})
+async function refresh(change){
+ const before=game
+ const data=await call({action:'status',enabled:change})
+ if(before!==game)return
+ const k=data.knowledge
+ $('knowledge').hidden=!k
+ if(k){
+ paused=k.paused||k.stage.includes('中断')||k.stage.includes('未安装')||(k.failed>0&&k.done+k.failed===k.total)
+ $('queue').textContent=k.stage+' · 已完成 '+k.done+' / '+k.total+' 个片段 · 失败 '+k.failed+' · 仅本机处理'
+ $('extract').textContent=paused?'恢复 / 重试':'暂停分析'
+ await getNotes()
+ }
+ $('pause').hidden=data.live===false
+ $('report').textContent=game?'可读场景 '+Object.keys(data.scenes).length+' · 封包 '+(data.packed||0)+' · 跳过 '+(data.skipped||0):''
+ if(data.scenes){
 
-    <details class="studio" id="snapshot-panel">
-      <summary>结局快照</summary>
-      <label class="branch-option"><input type="checkbox" id="use-snapshot"> 下次生成使用此快照</label>
-      <div class="snapshot-fields" id="snapshot-fields"></div>
-      <label class="file-label">载入当前路线的文本摘录 <input type="file" id="evidence-file" accept=".txt,.md,text/plain,text/markdown"></label>
-      <p class="subtle" id="snapshot-status" role="status"></p>
-    </details>
-
-    <section class="studio" id="review-studio" aria-labelledby="review-title" hidden>
-      <h2 id="review-title">逐句审稿</h2>
-      <p id="review-route" class="subtle"></p>
-      <div class="studio-actions">
-        <button type="button" id="preview-draft">试玩当前稿</button>
-        <button type="button" id="audit-draft">核对原作依据</button>
-        <button type="button" id="export-draft">下载网页试玩包</button>
-      </div>
-      <p id="studio-status" class="subtle" role="status"></p>
-      <ol id="audit-issues"></ol>
-      <details class="background-editor">
-        <summary>绑定场景背景</summary>
-        <label>场景 <select id="background-location"></select></label>
-        <label>图片 <input type="file" id="background-file" accept="image/jpeg,image/png,image/webp"></label>
-        <button type="button" id="remove-background">移除自定义背景</button>
-        <p class="subtle">每张图片最多 2 MB，自定义背景会随试玩包导出。</p>
-      </details>
-      <div id="draft-lines" class="draft-lines"></div>
-      <form id="rewrite-form">
-        <label for="rewrite-instruction">重写选中的台词</label>
-        <textarea id="rewrite-instruction" rows="2" maxlength="1200" required placeholder="让她先试探对方，再提出邀请。"></textarea>
-        <button type="submit" id="rewrite-draft">重写选区</button>
-      </form>
-    </section>
-  </main>
-</body>
-</html>
+ if(JSON.stringify(info.scenes)!==JSON.stringify(data.scenes)){
+ const selected=scene.value
+ info.scenes=data.scenes
+ scene.replaceChildren(...Object.keys(info.scenes).map(k=>new Option(k,k)))
+ if(info.scenes[selected]){
+ scene.value=selected;line.max=info.scenes[selected];$('max').textContent='/ '+line.max
+ if(Number(line.value)>Number(line.max))invalidate()
+ }else if(scene.value){line.value=1;await read()}
+ else invalidate()
+ }
+ }
+ enabled=data.enabled;latest=data.latest
+ $('agent').textContent=(enabled?data.phase:'观察已暂停')+' · '+data.stage+' '+data.count+' / '+data.total
+ $('progress').max=data.total||1;$('progress').value=data.count
+ $('pause').textContent=enabled?'暂停观察':'恢复观察'
+ $('position').textContent=latest?'最后匹配 '+latest.key+' 第 '+latest.n+' 行 · '+new Date(latest.time).toLocaleString():'等待可唯一识别的对白'
+ $('resume').hidden=!latest || !info.scenes[latest.key]
+}
+$('pause').onclick=()=>run('更新观察设置…',()=>refresh(!enabled))
+$('resume').onclick=()=>run('定位并整理人物记忆…',async()=>{
+ const hit=latest
+ scene.value=hit.key;line.value=hit.n
+ await read(null,hit.session)
+ if(!brief.value)await analyze()
+ else wish.focus()
+})
+brief.onchange=wish.onchange=()=>{if(ready)save()}
+$('go').onclick=()=>run('DeepSeek 正在续写…',async()=>{
+ if(!wish.value.trim())throw Error('请先输入续写要求。')
+ const history=turns.map(t=>t.wish+'\n'+t.paragraphs.join('\n')).join('\n').slice(-3600)
+ const data=await call({key:scene.value,action:'write',send:true,brief:brief.value,wish:wish.value,history})
+ index=turns.flatMap(t=>t.paragraphs).length
+ turns.push({...data,wish:wish.value});wish.value='';$('notes').open=false;save()
+ requestAnimationFrame(()=>$('page').scrollIntoView({block:'center'}))
+})
+function move(i){index=i;render();save()}
+$('prev').onclick=()=>move(index-1)
+$('next').onclick=()=>move(index+1)
+$('undo').onclick=()=>{wish.value=turns.pop().wish;move(Math.max(0,turns.flatMap(t=>t.paragraphs).length-1))}
+$('clear').onclick=()=>{if(confirm('清除这个人物在当前行的摘要与所有续写？')){localStorage.removeItem(slot());restore()}}
+async function loadGame(id){
+ const {games}=await call({action:'games'})
+ game=Object.hasOwn(games,id)?id:Object.keys(games)[0]||''
+ $('games').replaceChildren(...Object.entries(games).map(([k,v])=>new Option(v,k)))
+ $('games').value=game
+ $('rescan').hidden=!game
+ localStorage.setItem('gal.selected',game)
+ invalidate()
+ info=await call({})
+ scene.replaceChildren(...Object.keys(info.scenes).map(k=>new Option(k,k)))
+ const last=JSON.parse(localStorage.getItem('gal.reader.last'+game)||'{}')
+ line.value=1
+ if(info.scenes[last.key]>=last.n){scene.value=last.key;line.value=last.n}
+ else if(scene.value===info.demo)line.value=info.scenes[scene.value]
+ if(scene.value)await read(last.who,last.session)
+ else $('work').textContent='等待剧本或游戏对白'
+ await refresh()
+ if(!info.cloud)throw Error('未配置 DeepSeek，仍可在本机建库和分析。')
+}
+$('games').onchange=()=>run('切换游戏…',()=>loadGame($('games').value))
+for(const mode of ['folder','exe'])$(mode).onclick=()=>run('请在本机窗口选择游戏…',async()=>{
+ const result=await call({action:'pick',mode})
+ if(result.game)await loadGame(result.game)
+})
+$('rescan').onclick=()=>run('更新剧本…',async()=>{await call({action:'rescan'});await refresh()})
+await run('读取场景…',()=>loadGame(localStorage.getItem('gal.selected')||''))
+setInterval(()=>{if(!busy&&!document.hidden)refresh().catch(()=>status('本地服务连接中断'))},4000)
+</script></html>

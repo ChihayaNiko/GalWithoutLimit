@@ -1,6 +1,7 @@
-param([int]$GameId, [string]$OutputDir, [int]$Seconds)
+param([int]$GameId, [string]$OutputDir, [int]$Seconds, [int]$ReaderParent = 0)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing,System.Runtime.WindowsRuntime
+if (-not ("GameWindow" -as [type])) {
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;
@@ -11,8 +12,10 @@ public static class GameWindow {
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
 }
 "@ -ReferencedAssemblies System.Drawing
+}
 [void][GameWindow]::SetProcessDPIAware()
 $game = Get-Process -Id $GameId
+if ($ReaderParent -and (($env:GAL_EXE -and $game.Path -ne $env:GAL_EXE) -or (!$env:GAL_EXE -and $game.ProcessName -ne 'SenrenBanka'))) { throw 'Unexpected game' }
 $handle = $game.MainWindowHandle
 if (!$handle.ToInt64()) { throw 'No game window' }
 $engine = [Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]::TryCreateFromUserProfileLanguages()
@@ -45,6 +48,8 @@ $previous = $null
 $lastPreview = $null
 $index = 0
 do {
+    if ($ReaderParent -and (Test-Path -LiteralPath $env:GAL_PAUSE)) { break }
+    if ($ReaderParent -and !(Get-Process -Id $ReaderParent -ErrorAction SilentlyContinue)) { break }
     if ($game.HasExited) { break }
     if ([GameWindow]::IsIconic($handle)) {
         Start-Sleep -Milliseconds 350
@@ -78,11 +83,28 @@ do {
         $dialogue = @(Read-ImageText $region)
         $region.Dispose()
     }
+    if ($ReaderParent -and $game.ProcessName -ne 'SenrenBanka') {
+        $box = New-Object Drawing.Rectangle(0, [int]($rect.Height * .65), $rect.Width, [int]($rect.Height * .34))
+        $region = $image.Clone($box, [Drawing.Imaging.PixelFormat]::Format32bppArgb)
+        $dialogue = @(Read-ImageText $region)
+        $region.Dispose()
+    }
     $key = ($lines + $dialogue) -join "`n"
     if ($game.ProcessName -eq 'SenrenBanka' -and ($lines -match 'CH\s*APTER')) {
         $key = ($dialogue -ne '0') -join ''
         $key = $key -replace '[〖〗【】〔〕\s]', ''
         if (!$key) { $key = ($lines -notmatch 'CH\s*APTER') -join '' }
+    }
+    if ($ReaderParent) {
+        if ($key -cne $previous) {
+            $frame = @{lines=$lines;dialogue=$dialogue;time_ms=$timestamp}
+            [Console]::WriteLine(($frame | ConvertTo-Json -Compress))
+            $previous = $key
+            $index++
+        }
+        $image.Dispose()
+        Start-Sleep -Milliseconds 600
+        continue
     }
     # Keep major scene changes even when the visible text stays the same.
     $preview = New-Object Drawing.Bitmap($image, 32, 18)
