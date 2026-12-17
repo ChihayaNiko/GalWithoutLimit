@@ -22,6 +22,17 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <div class="row"><small id="position"></small><button class="primary" id="resume" hidden>继续上次进度</button></div>
 <small>自动模式仅在服务运行时观察已登记的游戏窗口。识别到的新对白会保存在本机，不保存截图，不调用云端。读档后请核对最后匹配的位置。</small></section>
 <div class="row"><select id="scene" aria-label="场景"></select><label>读到第 <input type="number" min="1" id="line" value="1"> 行 <span id="max"></span></label><button id="read">定位</button></div>
+<section id="routes">
+<div class="row"><label>人物记忆范围 <select id="route"></select></label><small id="routeHint"></small></div>
+<details><summary>设置剧情顺序与人物别名</summary>
+<label>路线名 <input id="routeName" maxlength="60" placeholder="例如 夏日线"></label>
+<p><label>按剧情顺序每行填写一个场景，包含当前场景。前序场景默认视为已读完，可用 |行号 指定截止位置。</label></p>
+<button id="addScene">追加当前场景至已读行</button>
+<textarea id="routeScenes" rows="4" aria-label="路线场景"></textarea>
+<label>别名（每行一个，格式为 别名=本名）<textarea id="aliases" rows="3" placeholder="小夏=林夏"></textarea></label>
+<small>请只合并已确认的身份。单场景模式不使用这些设置。路线和别名按游戏保存在本浏览器，修改后独立保存续写进度。</small>
+<div class="row"><button id="applyRoute" class="primary">保存并应用</button><button id="deleteRoute">删除所选路线配置</button></div>
+</details></section>
 <details><summary>根据游戏观察记录定位</summary><input id="file" type="file" accept=".json"><small>选择观察器生成的 timeline.json，仅在本机匹配。</small></details>
 <section><div class="row"><h2 id="work">当前场景</h2><small>最近 12 行</small></div><p id="context"></p>
 <div class="row"><label>人物 <select id="who"></select></label><button id="analyze" class="primary" disabled>用千问分析人物</button></div></section>
@@ -32,28 +43,102 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <section id="knowledge" hidden>
 <div class="row"><h2>剧情知识库</h2><button id="extract">暂停分析</button></div>
 <small id="queue"></small>
+<details id="dossier"><summary>角色档案 · 当前人物与已读进度</summary>
+<small>本地模型推断，按时间排列。展开条目核对原文。未知信息和秘密仅供作者查看。</small>
+<div id="portrait"></div></details>
 <details id="facts"><summary>查看本场已读内容的分析与原文依据</summary>
 <label>筛选 <select id="category"><option value="">全部</option><option value="关系">人物关系</option><option value="变化">性格与态度变化</option><option value="事件">重要事件</option></select></label>
 <div id="cards"></div>
 <small>以上是本机千问的推断，按片段完成进度展示最近 60 条。点击标题可核对原文。</small>
 </details></section>
+<section id="branches" hidden>
+<div class="row"><h2>续写分支</h2><select id="branch" aria-label="切换存档"></select></div>
+<small id="branchInfo"></small>
+<div class="row"><label>回到 <select id="at"></select></label><input id="branchName" maxlength="48" placeholder="新分支名称"><button id="fork">从这里分支</button></div>
+<small>回溯会保留原分支。每个分支独立记录续写、人物变化与未审草稿。</small>
+<details id="evolution"><summary>人物演变与审查记录</summary>
+<div class="row"><select id="stateName" aria-label="状态人物"></select><select id="track" aria-label="关系维度"></select></div>
+<small>图中 0 表示原作起点，数值表示该人物对另一人的累计变化。</small>
+<canvas id="relationPlot" role="img" width="940" height="300" style="width:100%" hidden></canvas>
+<div id="evolutionBody"></div></details></section>
 <div id="editor" hidden>
 <details id="sources" hidden><summary>千问参考的本地记忆</summary><div id="references" style="white-space:pre-wrap"></div></details>
-<details id="notes" open><summary>人物和前情摘要 · 可编辑</summary><textarea id="brief" rows="6" maxlength="1600" aria-label="摘要"></textarea></details>
+<details id="notes" open><summary>人物视角摘要 · 发送前可补充公开前情</summary><textarea id="brief" rows="6" maxlength="1600" aria-label="摘要"></textarea></details>
 <section id="page" hidden><div class="row"><span id="counter"></span><button id="undo">撤回本轮</button></div><p id="text"></p>
 <div class="row"><button id="prev">上一段</button><button id="next">下一段</button></div><div id="choices"></div></section>
 <section><h2>你希望接下来发生什么？</h2>
 <textarea id="wish" rows="3" maxlength="500" placeholder="写下一个动作、一句想说的话，或希望故事走向的结局。"></textarea>
-<small>点击生成会将上方摘要、本次要求和最近 3600 字续写记录发送至 DeepSeek，消耗 API 额度。摘要可能包含原文，发送前可修改。进度保存在本浏览器。</small>
+<details open><summary>独立人物决策 · 本地推演</summary>
+<label>同场人物（按住 Ctrl 可多选，最多两位）<select id="actors" multiple size="3"></select></label>
+<button id="decide">推演人物行动</button>
+<textarea id="plans" rows="3" maxlength="800" placeholder="推演后可核对或修改人物意向"></textarea></details>
+<small>点击发送将摘要、行动意向、本次要求和最近 3600 字续写记录发给 DeepSeek，消耗 API 额度。生成后由本地千问审查。也可在下方直接输入草稿，仅在本机处理。</small>
+<details id="draftBox"><summary>本地草稿与审查</summary>
+<textarea id="draft" rows="6" maxlength="2400" placeholder="输入续写内容，每行一段。草稿通过审查后才会更新人物状态。"></textarea>
+<p id="issues" role="status" style="white-space:pre-wrap"></p>
+<button id="review">本地审查并入档</button></details>
 <div class="row"><button id="go" class="primary">发送并生成后续</button><button id="clear">清除当前存档</button></div></section></div>
 <div id="status" role="status"></div>
 <script type="module">
+import {decode,encode,fork,timeline} from './evolution.js'
 const $=id=>document.getElementById(id)
 const scene=$('scene'),line=$('line'),who=$('who'),brief=$('brief'),wish=$('wish')
 let game='',info,turns=[],index=0,busy=false,ready=false
 const status=s=>$('status').textContent=s
-const pos=()=>({...(game?{game}:{}),key:scene.value,n:Number(line.value),who:who.value})
-let session='',evidence=[],latest,enabled
+let routes=[],route=null
+function showRoutes(selected){
+ routes=JSON.parse(localStorage.getItem('gal.routes.'+game)||'[]')
+ route=routes.find(r=>r.name===selected)||null
+ $('route').replaceChildren(new Option('仅当前场景',''),...routes.map(r=>new Option(r.name,r.name)))
+ $('route').value=route?.name||''
+ $('routeName').value=route?.name||''
+ $('routeScenes').value=(route?.scenes||[]).map(k=>k+(route.limits[k]?'|'+route.limits[k]:'')).join('\n')
+ $('aliases').value=Object.entries(route?.aliases||{}).map(([a,b])=>a+'='+b).join('\n')
+}
+$('addScene').onclick=()=>{
+ if(!scene.value||scene.value===info.demo)return
+ const value=$('routeScenes').value.trim()
+ $('routeScenes').value=(value?value+'\n':'')+scene.value+'|'+line.value
+}
+$('route').onchange=()=>run('切换路线…',async()=>{
+ showRoutes($('route').value)
+ if(route&&!route.scenes.includes(scene.value)){
+  scene.value=route.scenes[0];line.value=1
+ }
+ await read(who.value)
+})
+$('applyRoute').onclick=()=>run('保存路线…',async()=>{
+ const name=$('routeName').value.trim(),scenes=[],limits=Object.create(null),aliases=Object.create(null)
+ if(!name)throw Error('请填写路线名。')
+ const rows=id=>$(id).value.split('\n').map(x=>x.trim()).filter(Boolean)
+ for(const row of rows('routeScenes')){
+  const [key,end,...extra]=row.split('|')
+  if(extra.length||!Object.hasOwn(info.scenes,key)||key===info.demo)throw Error('请检查场景名 '+key)
+  if(end!==undefined){
+   if(!/^[1-9]\d*$/.test(end)||Number(end)>info.scenes[key])throw Error('请检查截止行 '+key)
+   limits[key]=Number(end)
+  }
+  scenes.push(key)
+ }
+ if(!scenes.includes(scene.value))throw Error('请将当前场景加入路线。')
+ for(const row of rows('aliases')){
+  const [a,b,...extra]=row.split('=').map(v=>v.trim())
+  if(!a||!b||extra.length||Object.hasOwn(aliases,a))throw Error('请检查别名 '+row)
+  aliases[a]=b
+ }
+ const draft={name,scenes,limits,aliases}
+ await call({...pos(),route:draft})
+ localStorage.setItem('gal.routes.'+game,JSON.stringify([...routes.filter(r=>r.name!==name),draft]))
+ showRoutes(name);await read(who.value)
+})
+$('deleteRoute').onclick=()=>run('移除配置…',async()=>{
+ if(!route||!confirm('删除路线配置？原文与档案仍保留。'))return
+ localStorage.setItem('gal.routes.'+game,JSON.stringify(routes.filter(r=>r!==route)))
+ showRoutes('');await read()
+})
+const pos=()=>({...(route?{route}:{}),...(game?{game}:{}),key:scene.value,n:Number(line.value),who:who.value})
+let store=null,revision=0,draftMeta=null
+let session='',evidence=[],memory='',latest,enabled
 const slot=()=>'gal.reader.v2.'+JSON.stringify(session?{...pos(),session}:pos())
 async function call(body){
  const res=await fetch('/api/reading',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({game,...body})})
@@ -75,19 +160,65 @@ async function run(message,fn){
  render()
  }
 }
+const actors=()=>[who.value,...Array.from($('actors').selectedOptions,o=>o.value)]
+const ledger=()=>turns.map(t=>t.events||[])
 function save(){
- try{localStorage.setItem(slot(),JSON.stringify({brief:brief.value,turns,index,evidence,wish:wish.value}));localStorage.setItem('gal.reader.last'+game,JSON.stringify(session?{...pos(),session}:pos()))}
- catch{throw Error('浏览器无法保存进度，请保留当前页面。')}
+ if(!ready||!store)return
+ const current=store.branches[store.active]
+ Object.assign(current,{brief:brief.value,turns,index,evidence,memory,wish:wish.value,actors:actors(),
+   plans:$('plans').value,draft:$('draft').value,draftMeta,issues:$('issues').textContent})
+ try{
+  localStorage.setItem(slot(),encode(store))
+  localStorage.setItem('gal.reader.last'+game,JSON.stringify(session?{...pos(),session}:pos()))
+ }catch{throw Error('浏览器无法保存进度，请保留当前页面。')}
+}
+async function showTimeline(){
+ const rev=++revision
+ if(!ready||!$('evolution').open)return
+ $('stateName').onchange=null;$('track').onchange=null
+ $('evolutionBody').textContent='正在按当前分支重建人物状态…'
+ $('relationPlot').hidden=true
+ const data=await call({action:'evolution',ledger:ledger(),wish:wish.value})
+ if(rev===revision&&ready)timeline(data,turns,who.value)
+}
+function updateBranches(){
+ $('branches').hidden=!ready
+ $('branch').replaceChildren(...store.branches.map((b,i)=>new Option(b.name+' · '+b.turns.length+' 轮',i)))
+ $('branch').value=String(store.active)
+ const current=store.branches[store.active]
+ $('branchInfo').textContent=current.parent?'从「'+current.parent+'」第 '+current.at+' 轮分出':'原作起点'
+ $('at').replaceChildren(...Array.from({length:turns.length+1},(_,i)=>new Option(i?'第 '+i+' 轮后':'原作起点',i)))
+ $('at').value=String(turns.length)
+ showTimeline().catch(e=>status(e.message))
 }
 function restore(){
- const data=JSON.parse(localStorage.getItem(slot())||'{}')
- evidence=data.evidence||[];turns=data.turns||[];index=data.index||0;brief.value=data.brief||'';wish.value=data.wish||''
- $('editor').hidden=!data.brief;$('notes').open=!turns.length
- render()
+ $('stateName').replaceChildren();$('track').replaceChildren()
+ store=decode(localStorage.getItem(slot()))
+ const data=store.branches[store.active]
+ memory=data.memory||'';evidence=data.evidence||[];turns=data.turns||[];index=data.index||0;brief.value=data.brief||'';wish.value=data.wish||''
+ $('actors').replaceChildren(...Array.from(who.options).filter(o=>o.value!==who.value).map(o=>new Option(o.value,o.value,false,data.actors?data.actors.includes(o.value):false)))
+ if(!data.actors&&$('actors').options.length)$('actors').options[0].selected=true
+ $('plans').value=data.plans||'';$('draft').value=data.draft||'';draftMeta=data.draftMeta||null
+ $('issues').textContent=data.issues||'';$('draftBox').open=!!data.draft
+ $('editor').hidden=!data.brief&&!turns.length&&!data.draft;$('notes').open=!turns.length
+ updateBranches();render()
 }
+function switchBranch(i){
+ store.active=i
+ localStorage.setItem(slot(),encode(store))
+ restore();save()
+}
+$('branch').onchange=()=>run('读取分支…',async()=>{const i=Number($('branch').value);save();switchBranch(i)})
+function split(at,name){
+ save();fork(store,at,name)
+ switchBranch(store.active)
+ $('branchName').value=''
+}
+$('fork').onclick=()=>run('回溯人物状态…',async()=>split(Number($('at').value),$('branchName').value.trim()))
+$('evolution').ontoggle=()=>showTimeline().catch(e=>status(e.message))
 function render(){
- $('sources').hidden=!evidence.length
- $('references').textContent=evidence.map(r=>'第 '+r.first+'–'+r.last+' 行\n'+r.text).join('\n\n')
+ $('sources').hidden=!evidence.length&&!memory
+ $('references').textContent=(memory?memory+'\n\n':'')+evidence.map(r=>(r.scene?r.scene+' · ':'')+'第 '+r.first+'–'+r.last+' 行\n'+r.text).join('\n\n')
  const pages=turns.flatMap(t=>t.paragraphs)
  $('page').hidden=!pages.length
  $('choices').replaceChildren()
@@ -98,14 +229,17 @@ function render(){
  $('next').disabled=index===pages.length-1
  if(index===pages.length-1)for(const choice of turns.at(-1).choices){
  const b=document.createElement('button');b.textContent=choice
- b.onclick=()=>{wish.value=choice;save();wish.focus()}
+ b.onclick=()=>{wish.value=choice;resetPlans();wish.focus()}
  $('choices').append(b)
  }
 }
-function invalidate(){$('cards').replaceChildren();knowledgeRows=[];$('matches').textContent='';$('query').value='';$('lookup').hidden=true;ready=false;$('analyze').disabled=true;$('editor').hidden=true;$('context').textContent='';who.replaceChildren();turns=[];status('')}
+function invalidate(){revision++;store=null;$('branches').hidden=true;clearPortrait();$('cards').replaceChildren();knowledgeRows=[];$('matches').textContent='';$('query').value='';$('lookup').hidden=true;ready=false;$('analyze').disabled=true;$('editor').hidden=true;$('context').textContent='';who.replaceChildren();turns=[];status('')}
 async function read(person,source=""){
  session=source
  invalidate()
+ if(route&&!route.scenes.includes(scene.value))showRoutes('')
+ $('routeHint').textContent=route?'已纳入 '+route.scenes.indexOf(scene.value)+' 个前序场景':'未合并其他场景'
+
  const max=info.scenes[scene.value];line.max=max;$('max').textContent='/ '+max
  const data=await call(pos())
  $('work').textContent=scene.value===info.demo?'潮汐电台 · 互动试玩':info.title+' · 文字续写'
@@ -113,23 +247,23 @@ async function read(person,source=""){
  who.replaceChildren(...(data.cast.length?data.cast:['旁白']).map(x=>new Option(x,x)))
  if(data.cast.includes(person))who.value=person
  $('lookup').hidden=scene.value===info.demo
- ready=true;restore();await getNotes()
+ ready=true;restore();await getNotes();await showPortrait()
 }
 $('search').onclick=()=>run('检索中…',async()=>{
  const {evidence}=await call({...pos(),action:'search',query:$('query').value})
- $('matches').textContent=evidence.map(r=>'第 '+r.first+'–'+r.last+' 行\n'+r.text).join('\n\n')||'当前进度还没有完整片段，请核对行号或等待建库。'
+ $('matches').textContent=evidence.map(r=>(r.scene?r.scene+' · ':'')+'第 '+r.first+'–'+r.last+' 行\n'+r.text).join('\n\n')||'当前进度还没有完整片段，请核对行号或等待建库。'
 })
 scene.onchange=()=>run('定位中…',async()=>{line.value=scene.value===info.demo?info.scenes[scene.value]:1;await read()})
 line.oninput=invalidate
 $('read').onclick=()=>run('定位中…',()=>read())
-who.onchange=restore
+who.onchange=()=>{restore();clearPortrait();showPortrait().catch(e=>status(e.message))}
 $('file').onchange=e=>run('匹配中…',async()=>{
  const hit=await call({timeline:JSON.parse(await e.target.files[0].text())})
  scene.value=hit.key;line.value=hit.n;await read()
 })
 async function analyze(){
- const data=await call({...pos(),action:'analyze'})
- evidence=data.evidence;brief.value=data.brief;$('editor').hidden=false;$('notes').open=true;save();brief.scrollIntoView({block:'center'})
+ const data=await call({...pos(),action:'analyze',wish:wish.value})
+ memory=data.memory||'';evidence=data.evidence;brief.value=data.brief;$('editor').hidden=false;$('notes').open=true;save();brief.scrollIntoView({block:'center'})
 }
 $('analyze').onclick=()=>run('千问正在本机分析人物与前情…',analyze)
 let knowledgeRows=[],paused=false
@@ -148,6 +282,53 @@ function showCards(){
  })
  $('cards').replaceChildren(...(cards.length?cards:['当前进度暂无此类记录。请等待分析，或核对已读行号。']))
 }
+let portraitCache=''
+function clearPortrait(){portraitCache='';$('portrait').replaceChildren()}
+async function showPortrait(){
+ if(!ready||!$('dossier').open||$('knowledge').hidden)return
+ const id=slot()
+ const {profile,traits,visible}=await call({...pos(),action:'profile'})
+ if(!ready||slot()!==id)return
+ const json=JSON.stringify(profile)
+ if(json===portraitCache)return
+ portraitCache=json
+ const root=$('portrait')
+ root.replaceChildren()
+ if(!Object.keys(profile).length){root.textContent='当前进度暂无角色档案。';return}
+ const viewBox=document.createElement('details'),viewTitle=document.createElement('summary'),viewText=document.createElement('p')
+ viewTitle.textContent='查看该人物可用的档案记录'
+ viewText.style.whiteSpace='pre-wrap'
+ viewText.textContent=visible||'暂无本人证据支持的可用记录。'
+ viewBox.append(viewTitle,viewText);root.append(viewBox)
+ if(traits.length){
+  const box=document.createElement('p')
+  box.style.whiteSpace='pre-wrap'
+  box.textContent='跨场景重复出现的特征\n'+traits.map(t=>t.field+' · '+t.text+'（'+t.scenes.join('、')+'）').join('\n')
+  root.append(box)
+ }
+ for(const [section,fields] of Object.entries(profile)){
+  const heading=document.createElement('h3')
+  heading.textContent=section
+  root.append(heading)
+  const empty=[]
+  for(const [field,items] of Object.entries(fields)){
+   if(!items.length)empty.push(field)
+   for(const item of items){
+    const row=document.createElement('details'),title=document.createElement('summary'),quote=document.createElement('p')
+    title.textContent=field+(item.target?' · 对'+item.target:'')+' ｜ '+item.text
+    quote.style.whiteSpace='pre-wrap'
+    quote.textContent=item.evidence.map(([speaker,text],i)=>item.scene+' · '+item.refs[i]+' '+speaker+'：'+text).join('\n')
+    row.append(title,quote);root.append(row)
+   }
+  }
+  if(empty.length){
+   const hint=document.createElement('small')
+   hint.textContent='暂无依据 · '+empty.join('、')
+   root.append(hint)
+  }
+ }
+}
+$('dossier').ontoggle=()=>showPortrait().catch(e=>status(e.message))
 async function getNotes(){
  if(!ready||!$('facts').open||$('knowledge').hidden)return
  const id=slot()
@@ -170,10 +351,10 @@ async function refresh(change){
  const k=data.knowledge
  $('knowledge').hidden=!k
  if(k){
- paused=k.paused||k.stage.includes('中断')||k.stage.includes('未安装')||(k.failed>0&&k.done+k.failed===k.total)
- $('queue').textContent=k.stage+' · 已完成 '+k.done+' / '+k.total+' 个片段 · 失败 '+k.failed+' · 仅本机处理'
+ paused=k.paused||k.stage.includes('中断')||k.stage.includes('未安装')||((k.failed||k.profile_failed)&&k.done+k.failed===k.total&&k.profiled+k.profile_failed===k.done)
+ $('queue').textContent=k.stage+' · 已完成 '+k.done+' / '+k.total+' 个片段 · 失败 '+k.failed+' · 档案完成 '+k.profiled+' 个片段 · 档案失败 '+k.profile_failed+' · 仅本机处理'
  $('extract').textContent=paused?'恢复 / 重试':'暂停分析'
- await getNotes()
+ await getNotes();await showPortrait()
  }
  $('pause').hidden=data.live===false
  $('report').textContent=game?'可读场景 '+Object.keys(data.scenes).length+' · 封包 '+(data.packed||0)+' · 跳过 '+(data.skipped||0):''
@@ -205,20 +386,67 @@ $('resume').onclick=()=>run('定位并整理人物记忆…',async()=>{
  if(!brief.value)await analyze()
  else wish.focus()
 })
-brief.onchange=wish.onchange=()=>{if(ready)save()}
-$('go').onclick=()=>run('DeepSeek 正在续写…',async()=>{
+function checkDirection(){
  if(!wish.value.trim())throw Error('请先输入续写要求。')
- const history=turns.map(t=>t.wish+'\n'+t.paragraphs.join('\n')).join('\n').slice(-3600)
- const data=await call({key:scene.value,action:'write',send:true,brief:brief.value,wish:wish.value,history})
+ if(actors().length>3)throw Error('同场人物最多另选两位。')
+}
+function resetPlans(){$('plans').value='';save()}
+brief.onchange=$('plans').onchange=()=>save()
+$('actors').onchange=resetPlans
+wish.oninput=()=>$('plans').value=''
+wish.onchange=()=>{save();showTimeline().catch(e=>status(e.message))}
+$('draft').onchange=()=>{draftMeta=null;save()}
+$('decide').onclick=()=>run('千问正在分别推演各人物的行动…',async()=>{
+ checkDirection()
+ const result=await call({...pos(),action:'decide',actors:actors(),wish:wish.value,ledger:ledger()})
+ $('plans').value=result.plans;save()
+})
+async function reviewDraft(){
+ checkDirection()
+ const paragraphs=$('draft').value.split('\n').map(p=>p.trim()).filter(Boolean)
+ if(!paragraphs.length)throw Error('请先填写草稿。')
+ $('draftBox').open=true
+ $('issues').textContent='草稿尚未通过审查。'
+ save()
+ $('issues').textContent='千问正在检查人格、关系、记忆与知情范围…'
+ let checked
+ try{
+  checked=await call({...pos(),action:'review',paragraphs,plans:$('plans').value,actors:actors(),wish:wish.value,ledger:ledger()})
+ }catch(e){$('issues').textContent=e.message;save();throw e}
+ if(checked.issues.length){
+  $('draft').value=checked.paragraphs.join('\n')
+  $('issues').textContent='复查未通过，修改草稿后可重试。人物状态未更新。\n'+checked.issues.join('\n')
+  draftMeta=null;save();return
+ }
  index=turns.flatMap(t=>t.paragraphs).length
- turns.push({...data,wish:wish.value});wish.value='';$('notes').open=false;save()
+ turns.push({...checked,wish:wish.value,plans:$('plans').value,actors:actors(),before:brief.value,
+             model:draftMeta?.model||'本地草稿',choices:draftMeta?.choices||[]})
+ wish.value='';$('draft').value='';$('plans').value='';draftMeta=null
+ $('notes').open=false;$('draftBox').open=false;$('issues').textContent=''
+ save();updateBranches()
  requestAnimationFrame(()=>$('page').scrollIntoView({block:'center'}))
+}
+$('review').onclick=()=>run('本地审查中…',reviewDraft)
+$('go').onclick=()=>run('DeepSeek 正在续写…',async()=>{
+ checkDirection()
+ if($('draft').value.trim())throw Error('还有未入档草稿，请先审查或清空草稿。')
+ if(!$('plans').value.trim())throw Error('请先推演人物行动，核对意向后再发送。')
+ const history=turns.map(t=>t.paragraphs.join('\n')).join('\n').slice(-3600)
+ const data=await call({key:scene.value,action:'write',send:true,brief:brief.value,wish:wish.value,history,plans:$('plans').value})
+ draftMeta={choices:data.choices,model:data.model}
+ $('draft').value=data.paragraphs.join('\n')
+ save();status('本地千问正在审查续写…')
+ await reviewDraft()
 })
 function move(i){index=i;render();save()}
 $('prev').onclick=()=>move(index-1)
 $('next').onclick=()=>move(index+1)
-$('undo').onclick=()=>{wish.value=turns.pop().wish;move(Math.max(0,turns.flatMap(t=>t.paragraphs).length-1))}
-$('clear').onclick=()=>{if(confirm('清除这个人物在当前行的摘要与所有续写？')){localStorage.removeItem(slot());restore()}}
+$('undo').onclick=()=>run('回退一轮…',async()=>{
+ const previous=turns.at(-1)
+ split(turns.length-1,'回退 '+new Date().toLocaleString()+' #'+store.branches.length)
+ wish.value=previous.wish;save()
+})
+$('clear').onclick=()=>{if(confirm('清除这个人物在当前行的所有分支、草稿和摘要？')){localStorage.removeItem(slot());restore()}}
 async function loadGame(id){
  const {games}=await call({action:'games'})
  game=Object.hasOwn(games,id)?id:Object.keys(games)[0]||''
@@ -230,6 +458,7 @@ async function loadGame(id){
  info=await call({})
  scene.replaceChildren(...Object.keys(info.scenes).map(k=>new Option(k,k)))
  const last=JSON.parse(localStorage.getItem('gal.reader.last'+game)||'{}')
+ showRoutes(last.route?.name)
  line.value=1
  if(info.scenes[last.key]>=last.n){scene.value=last.key;line.value=last.n}
  else if(scene.value===info.demo)line.value=info.scenes[scene.value]

@@ -30,6 +30,10 @@ def write(data, api_key):
         ):
             raise ValueError("请检查人物摘要、续写要求和前情长度。")
         context[key] = value.strip()
+    if data.get("plans"):
+        if not isinstance(data["plans"], str) or len(data["plans"]) > 800:
+            raise ValueError("人物行动意向过长。")
+        context["plans"] = data["plans"]
     demo = data.get("key") == DEMO
     prompt = (
         "你是中文小说作者。brief 是人物与场景摘要，history 是已经写出的前情，wish 是本次方向。"
@@ -37,6 +41,8 @@ def write(data, api_key):
         "不重复前情，不复述任务，不臆测尚未揭晓的原作信息。写约250字，分为4至7个短段落，"
         '用自然对白推进。返回 {"paragraphs":["段落一","段落二"]}。'
     )
+    if "plans" in context:
+        prompt += "plans 是各角色的独立行动意向，优先保持人物动机，允许拒绝或犹豫。wish 是创作方向，不是已发生事实。不要给角色添加未获悉的知识。"
     if demo:
         prompt += "这是原创互动小说。停在一个决定前，再加 choices 字段，提供两个互斥、具体可执行的行动短句，字符串数组。"
     result = DeepSeek(api_key).complete("续写", prompt, context, 1400)

@@ -6,9 +6,11 @@ import logging
 import sqlite3
 import threading
 from contextlib import closing
+from . import profiles
 from .local_qwen import MODEL, WEIGHTS, RUN, ask
 
 VERSION = MODEL + "/notes-v1"
+PORTRAIT_VERSION = 2
 KINDS = ("关系", "变化", "事件")
 
 
@@ -115,9 +117,17 @@ class Knowledge:
             CREATE TABLE IF NOT EXISTS blocks(scene TEXT,start INTEGER,first INTEGER,last INTEGER,digest TEXT,state TEXT,PRIMARY KEY(scene,start));
             CREATE TABLE IF NOT EXISTS notes(scene TEXT,start INTEGER,kind TEXT,people TEXT,summary TEXT,refs TEXT,model TEXT,
               FOREIGN KEY(scene,start) REFERENCES blocks(scene,start) ON DELETE CASCADE);
+            CREATE TABLE IF NOT EXISTS portraits(scene TEXT,start INTEGER,state TEXT,facts TEXT,
+              PRIMARY KEY(scene,start), FOREIGN KEY(scene,start) REFERENCES blocks(scene,start) ON DELETE CASCADE);
             CREATE INDEX IF NOT EXISTS note_lookup ON notes(scene,start);
             CREATE INDEX IF NOT EXISTS queue ON blocks(state,scene,start);
             """)
+            if "revision" not in {
+                row[1] for row in db.execute("PRAGMA table_info(portraits)")
+            }:
+                db.execute(
+                    "ALTER TABLE portraits ADD COLUMN revision INTEGER DEFAULT 1"
+                )
             saved = {
                 (s, a): h
                 for s, a, h in db.execute("SELECT scene,start,digest FROM blocks")
@@ -189,6 +199,130 @@ class Knowledge:
                     )
             return True
 
+    def profile_step(self, analyzer=profiles.analyze):
+        with closing(self.connect()) as db:
+            db.execute("BEGIN")
+            row = db.execute(
+                """
+                SELECT scene,start,first,last,digest FROM blocks b
+                WHERE b.state='done' AND NOT EXISTS (
+                    SELECT 1 FROM portraits p WHERE p.scene=b.scene AND p.start=b.start AND p.revision>=?)
+                ORDER BY scene=? DESC,b.rowid LIMIT 1
+            """,
+                (PORTRAIT_VERSION, self.priority),
+            ).fetchone()
+            if not row:
+                return False
+            key, start, first, end, digest = row
+            if (
+                key != self.priority
+                and db.execute(
+                    "SELECT 1 FROM blocks WHERE scene=? AND state='pending' LIMIT 1",
+                    (self.priority,),
+                ).fetchone()
+            ):
+                return False
+            lines = db.execute(
+                "SELECT speaker,body FROM source_lines WHERE scene=? AND num BETWEEN ? AND ? ORDER BY num",
+                (key, first, end),
+            ).fetchall()
+            notes = [
+                dict(kind=k, summary=t, refs=json.loads(r))
+                for k, t, r in db.execute(
+                    "SELECT kind,summary,refs FROM notes WHERE scene=? AND start=?",
+                    (key, start),
+                )
+            ]
+            prior = db.execute(
+                "SELECT facts FROM portraits WHERE scene=? AND start=?", (key, start)
+            ).fetchone()
+            db.commit()
+            self.state = "千问建立人物档案中"
+            try:
+                facts = analyzer(lines, first, start, end, notes)
+                state = "done"
+            except ValueError:
+                facts, state = [], "failed"
+            if prior:
+                previous = json.loads(prior[0])
+                if previous:
+                    facts = previous + [
+                        f
+                        for f in facts
+                        if profiles.FIELDS[f["field"]] == "心理动机"
+                        and f not in previous
+                    ]
+            with db:
+                db.execute(
+                    """INSERT OR REPLACE INTO portraits(scene,start,state,facts,revision)
+                    SELECT scene,start,?,?,? FROM blocks
+                    WHERE scene=? AND start=? AND digest=? AND state='done'""",
+                    (
+                        state,
+                        json.dumps(facts, ensure_ascii=False),
+                        PORTRAIT_VERSION,
+                        key,
+                        start,
+                        digest,
+                    ),
+                )
+            return True
+
+    def profile(self, key, n, who, perspective=None, book=None):
+        if not self.path.exists() or who in profiles.EXCLUDED:
+            return {}
+        path = perspective.path if perspective else [(key, n)]
+        resolve = perspective.canonical if perspective else str
+        who = resolve(who)
+        result = profiles.assemble([], {})
+        with closing(self.connect()) as db:
+            db.execute("BEGIN")
+            if not db.execute(
+                "SELECT 1 FROM sqlite_master WHERE name='portraits'"
+            ).fetchone():
+                return {}
+            for scene, end in path:
+                source = {
+                    i: (w, t)
+                    for i, w, t in db.execute(
+                        "SELECT num,speaker,body FROM source_lines WHERE scene=? AND num<=? ORDER BY num",
+                        (scene, end),
+                    )
+                }
+                # A rescan can publish a new book before the SQLite worker catches up.
+                if book is not None and any(
+                    (w, t) != tuple(book[scene][i - 1]) for i, (w, t) in source.items()
+                ):
+                    continue
+                first = next(
+                    (i for i, (w, _) in source.items() if resolve(w) == who), None
+                )
+                if first is None:
+                    continue
+                rows = [dict(field="姓名", text=who, target="", refs=[first])]
+                for (raw,) in db.execute(
+                    """SELECT facts FROM portraits p JOIN blocks USING(scene,start)
+                        WHERE scene=? AND last<=? ORDER BY start""",
+                    (scene, end),
+                ):
+                    # The same rule also repairs earlier cached one-sided agreements.
+                    for fact in profiles.confirmed_promises(json.loads(raw), source, 0):
+                        if resolve(fact["name"]) != who:
+                            continue
+                        target = resolve(fact["target"])
+                        if target == who:
+                            continue
+                        rows.append(dict(fact, target=target))
+                rows.sort(key=lambda f: f["refs"][-1])
+                partial = profiles.assemble(rows, source)
+                for section, fields in partial.items():
+                    for field, entries in fields.items():
+                        for entry in entries:
+                            if perspective:
+                                entry["scene"] = scene
+                            result[section][field].append(entry)
+        return result if result["基础信息"]["姓名"] else {}
+
     def read(self, key, n, limit=60):
         if not self.path.exists():
             return []
@@ -223,12 +357,24 @@ class Knowledge:
 
     def status(self):
         counts = {}
+        portraits = {}
         if self.path.exists():
             with closing(self.connect()) as db:
                 counts = dict(
                     db.execute("SELECT state,count(*) FROM blocks GROUP BY state")
                 )
+                if "revision" in {
+                    r[1] for r in db.execute("PRAGMA table_info(portraits)")
+                }:
+                    portraits = dict(
+                        db.execute(
+                            "SELECT state,count(*) FROM portraits WHERE revision>=? GROUP BY state",
+                            (PORTRAIT_VERSION,),
+                        )
+                    )
         return dict(
+            profiled=portraits.get("done", 0),
+            profile_failed=portraits.get("failed", 0),
             stage="已暂停" if self.flag.exists() else self.state,
             done=counts.get("done", 0),
             total=sum(counts.values()),
@@ -242,6 +388,12 @@ class Knowledge:
             if self.path.exists():
                 with closing(self.connect()) as db, db:
                     db.execute("UPDATE blocks SET state='pending' WHERE state='failed'")
+                    if "revision" in {
+                        r[1] for r in db.execute("PRAGMA table_info(portraits)")
+                    }:
+                        db.execute(
+                            "UPDATE portraits SET revision=0 WHERE state='failed'"
+                        )
             self.wake.set()
         else:
             self.flag.touch()
@@ -258,7 +410,7 @@ class Knowledge:
             try:
                 while not self.flag.exists() and not self.stop_event.is_set():
                     self.state = "千问分析中"
-                    if not self.step():
+                    if not self.profile_step() and not self.step():
                         self.state = "队列已处理"
                         break
                     self.stop_event.wait(0.6)

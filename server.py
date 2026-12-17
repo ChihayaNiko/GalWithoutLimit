@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parent
 JOBS = WebJobs(ROOT / "runs", {"assets":[]})
 FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
+    "/evolution.js": ("evolution.js", "text/javascript; charset=utf-8"),
     "/reading": ("index.html", "text/html; charset=utf-8"),
 }
 
@@ -90,7 +91,7 @@ class GameHandler(BaseHTTPRequestHandler):
         if self.headers.get_content_type() != "application/json":
             return self.reply_json(415, {"error": "需要 application/json 请求。"})
         try:
-            data = self.read_json(12 * 1024 * 1024) if path == "/api/export" else self.read_json()
+            data = self.read_json(12 * 1024 * 1024) if path in ("/api/export", "/api/reading") else self.read_json()
             if path == "/api/reading":
                 from src.reading import handle
                 return self.reply_json(200, handle(data, self.harness.api_key))

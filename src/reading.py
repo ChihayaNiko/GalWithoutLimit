@@ -2,9 +2,13 @@
 
 import json
 import re
-from .local_qwen import MODEL, ask
+from collections import deque
 from functools import lru_cache
 from pathlib import Path
+
+from .identity import Perspective
+from .profiles import Visibility, for_writer, consensus
+from .local_qwen import MODEL, ask
 
 RUN = Path(__file__).resolve().parents[1] / "runs"
 
@@ -99,6 +103,10 @@ def handle(data, api_key=""):
     from .knowledge import legacy
 
     knowledge = game.knowledge if game else legacy
+    if action == "evolution":
+        from .evolution import replay
+
+        return replay(data.get("ledger", []), data.get("wish", ""))
     if action == "knowledge-toggle":
         if type(data.get("enabled")) is not bool:
             raise ValueError("请指定分析开关")
@@ -165,23 +173,71 @@ def handle(data, api_key=""):
         knowledge.priority = key
     lines = book[key][:n]
     context = "\n".join(f"{w}：{t}" for w, t in lines[-12:])[-1100:]
-    cast = list(dict.fromkeys(w for w, _ in reversed(lines) if w != "旁白"))
-    if data.get("action") != "analyze" and "wish" not in data:
+    route = data.get("route")
+    if route and (
+        key == DEMO
+        or (
+            isinstance(route, dict)
+            and isinstance(route.get("scenes"), list)
+            and DEMO in route["scenes"]
+        )
+    ):
+        raise ValueError("试玩场景不能加入游戏路线。")
+    view = Perspective(book, key, n, route)
+    cast = view.cast
+    if action not in ("analyze", "profile", "decide", "review") and "wish" not in data:
         return dict(context=context, cast=cast)
     who = data.get("who")
-    if who not in (cast or ["旁白"]):
+    if not isinstance(who, str) or view.canonical(who) not in (cast or ["旁白"]):
         raise ValueError("请选择当前进度已出现的人物。")
-    samples = sample_lines(who, lines)
-    evidence = index.search(key, n, who + " " + context[-150:]) if key != DEMO else []
-    history = "\n".join(row["text"] for row in evidence)
-    notes = knowledge.read(key, n) if key != DEMO else []
-    selected = [r for r in notes if who in r["people"] or r["kind"] == "事件"][:6]
-    previous = "\n".join(f"{r['kind']}：{r['summary']}" for r in selected)[:600]
+    who = view.canonical(who)
+    if action in ("decide", "review"):
+        from .evolution import process
+
+        return process(data, view, book, knowledge, key == DEMO, who)
+    dossier = knowledge.profile(key, n, who, view, book) if key != DEMO else {}
+    if action == "profile":
+        return dict(
+            profile=dossier,
+            traits=consensus(dossier),
+            path=view.path,
+            visible=for_writer(dossier, who, view.canonical),
+        )
+    # Only the character's own utterances cross into this prompt. Search results,
+    # narration, raw notes and other speakers remain in the author's local view.
+    visibility = Visibility(dossier, who, view.canonical)
+    own = deque(maxlen=12)
+    for scene, end in view.path:
+        for i, (w, t) in enumerate(book[scene][:end], 1):
+            if (
+                view.canonical(w) == who
+                and (scene, i) not in visibility.blocked
+                and visibility.safe(t)
+                and who != "旁白"
+            ):
+                own.append((scene, i, t))
+    recent = list(own)
+    evidence = [dict(scene=s, first=i, last=i, text=t) for s, i, t in recent]
+    samples = "\n".join(t[:90] for _, _, t in recent)
+    wish = data.get("wish", "")
+    query = (wish[:500] if isinstance(wish, str) else "") + samples[-350:]
+    active = {view.canonical(w) for w, _ in lines[-12:]}
+    memory = for_writer(dossier, who, view.canonical, query, active, 1800)
+    if not samples and not memory:
+        return dict(
+            brief="当前没有可确认的人物视角信息，请手动补充已知前情。",
+            model=MODEL,
+            evidence=[],
+        )
     brief = ask(
-        f"为续写者整理中文笔记。只依据以下材料，概括{who}的语气、性格倾向和与在场人物的关系。少于五句时只描述语气。写明当前地点、视角、最后发生的动作和悬念。用自己的话概括，不引用台词，不编造未来。限260字。参考推断（如有冲突以原文为准）：{previous}。同场景历史片段（早于或等于当前进度）：{history}。人物样本：{samples}。最近场景：{context}",
-        500,
+        f"为续写者整理{who}的中文人物视角笔记。仅据本人台词和可见档案提炼语气、称呼、稳定人格、关系与未完成约定，保留与当前情境相关的多条记忆。"
+        "少于五句且没有稳定证据时只描述语气。区分推测和事实，不猜测他人心理、秘密、场景或未来。以本人可确认的最后行动收尾。限360字。"
+        f"\n可见档案：{memory}\n本人台词（按剧情顺序）：{samples}",
+        650,
     )
-    return dict(brief=brief, model=MODEL, evidence=evidence)
+    if not visibility.safe(brief):
+        raise ValueError("摘要含角色不可见的信息，请重新分析。")
+    return dict(brief=brief, model=MODEL, evidence=evidence, memory=memory)
 
 
 if __name__ == "__main__":
