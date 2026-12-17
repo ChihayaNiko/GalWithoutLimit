@@ -9,7 +9,7 @@ def normalized(name):
 
 
 class Perspective:
-    def __init__(self, book, key, n, route=None):
+    def __init__(self, book, key, n, route=None, *, ranges=None):
         route = {} if route is None else route
         if not isinstance(route, dict):
             raise ValueError("路线格式无效。")
@@ -33,6 +33,8 @@ class Perspective:
         self.path = [
             (s, min(limits.get(s, len(book[s])), len(book[s]))) for s in prefix
         ] + [(key, n)]
+        self.ranges = ranges or [(s, 1, end) for s, end in self.path]
+        self.path = [(s, end) for s, _, end in self.ranges]
         links = {}
         for alias, main in aliases.items():
             if not all(
@@ -49,8 +51,8 @@ class Perspective:
         if set(links) & set(links.values()):
             raise ValueError("请把所有别名直接指向同一个本名，避免链式或循环映射。")
         seen = {}
-        for scene, end in self.path:
-            for w, _ in book[scene][:end]:
+        for scene, start, end in self.ranges:
+            for w, _ in book[scene][start - 1 : end]:
                 label = normalized(w)
                 if label not in EXCLUDED:
                     seen.setdefault(label, w)
@@ -63,8 +65,8 @@ class Perspective:
         self.cast = list(
             dict.fromkeys(
                 self.canonical(w)
-                for scene, end in reversed(self.path)
-                for w, _ in reversed(book[scene][:end])
+                for scene, start, end in reversed(self.ranges)
+                for w, _ in reversed(book[scene][start - 1 : end])
                 if normalized(w) not in EXCLUDED
             )
         )

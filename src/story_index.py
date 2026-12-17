@@ -146,3 +146,57 @@ class StoryIndex:
 
 
 index = StoryIndex(RUN / "story-v1.sqlite3")
+
+
+def relevance(query, text):
+    query = query.strip().lower()
+    text = text.lower()
+    if not query:
+        return 0
+    return (20 if query in text else 0) + sum(
+        pair in text for pair in {query[i : i + 2] for i in range(len(query) - 1)}
+    )
+
+
+def search_path(index, book, ranges, turns, query, limit=6, similarities=None):
+    """Rank only complete authorized slices. Never return stale cached text."""
+    scores = {}
+    if index.ready:
+        try:
+            vector = index.encoder(["为这个句子生成表示以用于检索相关文章：" + query])[
+                0
+            ]
+            with closing(index.connect()) as db:
+                for scene, start, end in ranges:
+                    rows = db.execute(
+                        """SELECT first,last,digest,vec_distance_cosine(vector,?) FROM memories
+                        WHERE scene=? AND first>=? AND last<=? ORDER BY 4 LIMIT ?""",
+                        (vector, scene, start, end, limit),
+                    )
+                    for a, b, h, distance in rows:
+                        scores[scene, a, b, h] = 1 - distance
+        except Exception:
+            logging.exception("Scoped vector retrieval unavailable")
+    hits = []
+    seen = set()
+    for scene, start, end in ranges:
+        a = start
+        while a <= end:
+            b = min(end, ((a - 1) // 6 + 1) * 6)
+            if (scene, a, b) not in seen:
+                seen.add((scene, a, b))
+                text = "\n".join(f"{w}：{t}" for w, t in book[scene][a - 1 : b])
+                h = hashlib.sha256((VERSION + text).encode()).hexdigest()
+                score = scores.get((scene, a, b, h), 0) + relevance(query, text)
+                hits.append((score, dict(scene=scene, first=a, last=b, text=text)))
+            a = b + 1
+    for i, t in enumerate(turns, 1):
+        for j, p in enumerate(t["paragraphs"], 1):
+            score = relevance(query, p) + (similarities or {}).get((i, j), 0)
+            if score > 0:
+                hits.append(
+                    (score, dict(scene=f"续写第 {i} 轮", first=j, last=j, text=p))
+                )
+    hits.reverse()
+    hits.sort(key=lambda hit: hit[0], reverse=True)
+    return [row for score, row in hits[:limit]]

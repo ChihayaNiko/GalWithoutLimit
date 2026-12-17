@@ -103,7 +103,7 @@ def handle(data, api_key=""):
     from .knowledge import legacy
 
     knowledge = game.knowledge if game else legacy
-    if action == "evolution":
+    if action == "evolution" and "world" not in data:
         from .evolution import replay
 
         return replay(data.get("ledger", []), data.get("wish", ""))
@@ -130,9 +130,25 @@ def handle(data, api_key=""):
                 phase="欢迎使用", stage="请添加游戏", count=0, total=0, live=False
             )
         return dict(**watcher.status(), **index.state, knowledge=knowledge.status())
-    if data.get("action") == "write":
+    if action == "write" and "world" not in data:
         return write(data, api_key)
     book = game.book.copy() if game else {**library(), DEMO: OPENING}
+    world = None
+    if "world" in data or str(action).startswith("world-"):
+        from .worldlines import World
+
+        folder = game.folder if game else RUN
+        folder.mkdir(parents=True, exist_ok=True)
+        world = World(folder / "worldlines.sqlite3", book, data)
+        if str(action).startswith("world-"):
+            return world.manage(data)
+        if any(k in data for k in ("route", "history", "ledger", "timeline")):
+            raise ValueError("世界线进度和历史由存档提供。")
+        if action == "evolution":
+            from .evolution import replay
+
+            return replay(world.ledger, data.get("wish", ""))
+        data = dict(data, key=world.key, n=world.end, ledger=world.ledger)
     if "timeline" in data:
         rows = data["timeline"]
         if not isinstance(rows, list) or not all(
@@ -161,6 +177,19 @@ def handle(data, api_key=""):
         query = data.get("query")
         if not isinstance(query, str) or not 1 <= len(query.strip()) <= 200:
             raise ValueError("请输入 1–200 字检索内容。")
+        if world:
+            from .story_index import search_path
+
+            return dict(
+                evidence=search_path(
+                    index,
+                    book,
+                    world.ranges,
+                    world.turns,
+                    query.strip(),
+                    similarities=world.similarities(index, query.strip()),
+                )
+            )
         if not game and key == DEMO:
             raise ValueError("请先选择已建库的游戏。")
         if not index.ready:
@@ -168,10 +197,20 @@ def handle(data, api_key=""):
         return dict(evidence=index.search(key, n, query.strip()))
     if action == "knowledge":
         knowledge.priority = key
+        if world and key != DEMO:
+            notes = []
+            for scene, lo, hi in reversed(world.ranges):
+                notes.extend(
+                    dict(row, scene=scene)
+                    for row in knowledge.read(scene, hi, 60 - len(notes), lo, book)
+                )
+                if len(notes) >= 60:
+                    break
+            return dict(notes=notes)
         return dict(notes=knowledge.read(key, n) if key != DEMO else [])
     if key != DEMO:
         knowledge.priority = key
-    lines = book[key][:n]
+    lines = book[key][world.first - 1 if world else 0 : n]
     context = "\n".join(f"{w}：{t}" for w, t in lines[-12:])[-1100:]
     route = data.get("route")
     if route and (
@@ -183,9 +222,12 @@ def handle(data, api_key=""):
         )
     ):
         raise ValueError("试玩场景不能加入游戏路线。")
-    view = Perspective(book, key, n, route)
+    view = world.view if world else Perspective(book, key, n, route)
     cast = view.cast
-    if action not in ("analyze", "profile", "decide", "review") and "wish" not in data:
+    if (
+        action not in ("analyze", "profile", "decide", "review", "preview", "write")
+        and "wish" not in data
+    ):
         return dict(context=context, cast=cast)
     who = data.get("who")
     if not isinstance(who, str) or view.canonical(who) not in (cast or ["旁白"]):
@@ -194,21 +236,73 @@ def handle(data, api_key=""):
     if action in ("decide", "review"):
         from .evolution import process
 
-        return process(data, view, book, knowledge, key == DEMO, who)
+        result = process(data, view, book, knowledge, key == DEMO, who, world)
+        if world and action == "review" and not result["issues"]:
+            choices = data.get("choices", [])
+            if (
+                not isinstance(choices, list)
+                or len(choices) > 2
+                or not all(isinstance(c, str) and len(c) <= 120 for c in choices)
+            ):
+                raise ValueError("选项无效。")
+            turn = dict(
+                result,
+                wish=data["wish"],
+                actors=data.get("actors") or [who],
+                plans=data.get("plans", ""),
+                choices=choices,
+            )
+            if world.turns and turn["wish"] in world.turns[-1]["choices"]:
+                turn["selected"] = turn["wish"]
+            result.update(world.append(dict(turn=turn), index))
+        return result
     dossier = knowledge.profile(key, n, who, view, book) if key != DEMO else {}
-    if action == "profile":
+    visibility = Visibility(dossier, who, view.canonical)
+    if action == "profile" and not world:
         return dict(
             profile=dossier,
             traits=consensus(dossier),
             path=view.path,
             visible=for_writer(dossier, who, view.canonical),
         )
-    # Only the character's own utterances cross into this prompt. Search results,
-    # narration, raw notes and other speakers remain in the author's local view.
-    visibility = Visibility(dossier, who, view.canonical)
+    # Project retrieved dialogue onto the speaker before building any character prompt.
+    if world:
+        world.restrict(who, visibility)
+        from .evolution import replay, unlock, recall
+        from .worldlines import fit
+
+        wish = data.get("wish", "")
+        if not isinstance(wish, str) or len(wish) > 500:
+            raise ValueError("续写方向无效。")
+        state = replay(world.ledger, wish)["states"].get(who)
+        unlock(visibility, who, (state or {}).get("memory", []))
+        if action == "profile":
+            return dict(
+                profile=dossier,
+                traits=consensus(dossier),
+                path=view.path,
+                ranges=world.ranges,
+                visible=world.personal(who, wish, visibility)
+                + "\n"
+                + for_writer(dossier, who, view.canonical, visibility=visibility),
+            )
+        if action in ("preview", "write"):
+            payload = world.payload(who, wish, visibility, index)
+            payload["memory"]["可见原作档案（本机推断）"] = for_writer(
+                dossier, who, view.canonical, wish, (), 600, visibility
+            )
+            if action == "preview":
+                return payload
+            if data.get("confirmed") != payload:
+                raise ValueError("记忆已变化，请重新核对。")
+            return write(
+                dict(data, history=payload["history"]),
+                api_key,
+                memory=payload["memory"],
+            )
     own = deque(maxlen=12)
-    for scene, end in view.path:
-        for i, (w, t) in enumerate(book[scene][:end], 1):
+    for scene, start, end in view.ranges:
+        for i, (w, t) in enumerate(book[scene][start - 1 : end], start):
             if (
                 view.canonical(w) == who
                 and (scene, i) not in visibility.blocked
@@ -222,7 +316,34 @@ def handle(data, api_key=""):
     wish = data.get("wish", "")
     query = (wish[:500] if isinstance(wish, str) else "") + samples[-350:]
     active = {view.canonical(w) for w, _ in lines[-12:]}
-    memory = for_writer(dossier, who, view.canonical, query, active, 1800)
+    memory = for_writer(dossier, who, view.canonical, query, active, 1800, visibility)
+    if world:
+        from .story_index import search_path
+
+        # Retrieve locally, then project each hit onto this speaker individually.
+        related = []
+        if who != "旁白":
+            for hit in search_path(index, book, world.ranges, [], query):
+                s = hit["scene"]
+                for i in range(hit["first"], hit["last"] + 1):
+                    speaker, text = book[s][i - 1]
+                    if (
+                        view.canonical(speaker) == who
+                        and (s, i) not in visibility.blocked
+                        and visibility.safe(text)
+                        and (s, i, text) not in own
+                    ):
+                        related.append(text[:90])
+        memory = fit(
+            [
+                world.personal(who, wish, visibility),
+                recall(state, wish),
+                memory,
+                fit(related, 500),
+            ],
+            3700,
+            visibility,
+        )
     if not samples and not memory:
         return dict(
             brief="当前没有可确认的人物视角信息，请手动补充已知前情。",

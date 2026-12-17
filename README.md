@@ -2,6 +2,8 @@
 
 **Galgame 续写**　运行 `python server.py`，打开 http://127.0.0.1:4173/ 。[添加本地游戏、建立知识库并续写](LOCAL_READING.md)。
 
+本地阅读页支持[世界线存档、跨章检索与角色记忆](docs/worldlines.md)，可按实际选择推进剧情、核对结局关系并从历史记录分支。
+
 读取 Galgame 文件夹中的剧本和素材目录，提取可追溯的续写设定，再用项目内的 ainovel-cli 写小说。导入侧使用 Python 和 DeepSeek V4.1 Flash。写作侧由原版 Go 引擎执行 Architect 规划、Writer 写作和 Editor 评审，通过它自己的检查点续跑。
 
 ## 导入并续写

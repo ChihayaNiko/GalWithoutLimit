@@ -378,7 +378,7 @@ def unlock(gate, name, memory):
         gate.phrases.difference_update(revealed)
 
 
-def process(data, view, book, knowledge, demo, who):
+def process(data, view, book, knowledge, demo, who, world=None):
     wish = data.get("wish", "")
     if not clean(wish, 500):
         raise ValueError("请先填写本轮方向。")
@@ -399,17 +399,25 @@ def process(data, view, book, knowledge, demo, who):
         key, n = view.path[-1]
         profile = {} if demo else knowledge.profile(key, n, name, view, book)
         gate = Visibility(profile, name, view.canonical)
+        if world:
+            world.restrict(name, gate)
         unlock(gate, name, states.get(name, {}).get("memory", []))
         gates[name] = gate
         limits[name] = sorted(gate.phrases, key=lambda s: (len(s), s))[:10]
         samples = [
             t[:65]
-            for i, (w, t) in enumerate(book[key][:n], 1)
+            for i, (w, t) in enumerate(
+                book[key][view.ranges[-1][1] - 1 : n], view.ranges[-1][1]
+            )
             if (key, i) not in gate.blocked
             and view.canonical(w) == name
             and gate.safe(t)
         ]
-        source = for_writer(profile, name, view.canonical, wish, actors, 540)
+        source = for_writer(
+            profile, name, view.canonical, wish, actors, 540, gate if world else None
+        )
+        if world:
+            source = world.personal(name, wish, gate) + "\n" + source
         recalled = "\n".join(
             x for x in recall(states.get(name), wish).splitlines() if gate.safe(x)
         )

@@ -271,7 +271,7 @@ class Knowledge:
     def profile(self, key, n, who, perspective=None, book=None):
         if not self.path.exists() or who in profiles.EXCLUDED:
             return {}
-        path = perspective.path if perspective else [(key, n)]
+        path = perspective.ranges if perspective else [(key, 1, n)]
         resolve = perspective.canonical if perspective else str
         who = resolve(who)
         result = profiles.assemble([], {})
@@ -281,12 +281,12 @@ class Knowledge:
                 "SELECT 1 FROM sqlite_master WHERE name='portraits'"
             ).fetchone():
                 return {}
-            for scene, end in path:
+            for scene, lower, end in path:
                 source = {
                     i: (w, t)
                     for i, w, t in db.execute(
-                        "SELECT num,speaker,body FROM source_lines WHERE scene=? AND num<=? ORDER BY num",
-                        (scene, end),
+                        "SELECT num,speaker,body FROM source_lines WHERE scene=? AND num BETWEEN ? AND ? ORDER BY num",
+                        (scene, lower, end),
                     )
                 }
                 # A rescan can publish a new book before the SQLite worker catches up.
@@ -302,8 +302,8 @@ class Knowledge:
                 rows = [dict(field="姓名", text=who, target="", refs=[first])]
                 for (raw,) in db.execute(
                     """SELECT facts FROM portraits p JOIN blocks USING(scene,start)
-                        WHERE scene=? AND last<=? ORDER BY start""",
-                    (scene, end),
+                        WHERE scene=? AND first>=? AND last<=? ORDER BY start""",
+                    (scene, lower, end),
                 ):
                     # The same rule also repairs earlier cached one-sided agreements.
                     for fact in profiles.confirmed_promises(json.loads(raw), source, 0):
@@ -323,15 +323,22 @@ class Knowledge:
                             result[section][field].append(entry)
         return result if result["基础信息"]["姓名"] else {}
 
-    def read(self, key, n, limit=60):
+    def read(self, key, n, limit=60, lower=1, book=None):
         if not self.path.exists():
             return []
         with closing(self.connect()) as db:
             db.execute("BEGIN")
+            if book is not None:
+                rows = db.execute(
+                    "SELECT speaker,body FROM source_lines WHERE scene=? AND num BETWEEN ? AND ? ORDER BY num",
+                    (key, lower, n),
+                )
+                if list(rows) != list(map(tuple, book[key][lower - 1 : n])):
+                    return []
             rows = db.execute(
                 """SELECT kind,people,summary,refs FROM notes JOIN blocks USING(scene,start)
-            WHERE scene=? AND last<=? ORDER BY start DESC,notes.rowid DESC LIMIT ?""",
-                (key, n, limit),
+            WHERE scene=? AND first>=? AND last<=? ORDER BY start DESC,notes.rowid DESC LIMIT ?""",
+                (key, lower, n, limit),
             )
             result = []
             for kind, people, summary, refs in rows:

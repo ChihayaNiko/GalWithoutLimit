@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parent
 JOBS = WebJobs(ROOT / "runs", {"assets":[]})
 FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
+    "/worldlines.js": ("worldlines.js", "text/javascript; charset=utf-8"),
     "/evolution.js": ("evolution.js", "text/javascript; charset=utf-8"),
     "/reading": ("index.html", "text/html; charset=utf-8"),
 }

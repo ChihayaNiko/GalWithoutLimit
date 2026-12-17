@@ -322,8 +322,8 @@ class Visibility:
         return self.safe(row["text"]) and self.safe(row["target"])
 
 
-def writer_rows(profile, who=None, resolve=str):
-    visibility = Visibility(profile, who, resolve)
+def writer_rows(profile, who=None, resolve=str, visibility=None):
+    visibility = visibility or Visibility(profile, who, resolve)
     for section, fields in profile.items():
         for field, entries in fields.items():
             if field in ("姓名", "短时情绪", *RESTRICTED):
@@ -348,11 +348,13 @@ def writer_rows(profile, who=None, resolve=str):
                 yield section, field, entry
 
 
-def for_writer(profile, who=None, resolve=str, query="", active=(), budget=None):
+def for_writer(
+    profile, who=None, resolve=str, query="", active=(), budget=None, visibility=None
+):
     """No implicit loss for API callers. Fit complete records to a model budget."""
     candidates = []
     query = compact(query)
-    for section, field, row in writer_rows(profile, who, resolve):
+    for section, field, row in writer_rows(profile, who, resolve, visibility):
         target, text = row["target"], row["text"]
         label = field + (" " + target if target else "")
         line = f"{label}：{text}"
