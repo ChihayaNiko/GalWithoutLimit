@@ -90,11 +90,24 @@ class Worlds(TestCase):
         self.step(end=2)
 
     def commit(self, paragraphs, events=None):
-        with patch("src.evolution.audit", return_value=[]), patch(
-            "src.evolution.extract_events", return_value=events or []
+        with (
+            patch("src.evolution.audit", return_value=[]),
+            patch("src.evolution.extract_events", return_value=events or []),
         ):
             result = self.call("review", who="甲", wish="继续", paragraphs=paragraphs)
             self.ref = {k: result[k] for k in ("world", "revision")}
+
+    def test_relation_history_is_explicit_and_scoped(self):
+        self.finish()
+        current = self.call("preview", who="甲", wish="甲乙现在的关系")
+        self.assertNotIn("普通朋友", str(current))
+        history = self.call("preview", who="甲", wish="甲乙最初的关系")
+        memory = history["memory"]["原作已知事实与关系"]
+        self.assertIn("最早记录：甲与乙：普通朋友", memory.replace("乙与甲", "甲与乙"))
+        self.assertIn("当前记录：", memory)
+        self.assertIn("恋人", memory)
+        other = self.call("preview", who="乙", wish="最早的关系")
+        self.assertNotIn("仅甲知情", str(other))
 
     def test_game_scope_and_graph_validation(self):
         other = SimpleNamespace(

@@ -187,7 +187,7 @@ def handle(data, api_key=""):
                     world.ranges,
                     world.turns,
                     query.strip(),
-                    similarities=world.similarities(index, query.strip()),
+                    world=world,
                 )
             )
         if not game and key == DEMO:

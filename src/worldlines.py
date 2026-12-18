@@ -1,19 +1,18 @@
 """Confirmed source visits and reviewed continuations, local to one game."""
 
-from contextlib import closing
 import hashlib
-import logging
-import math
-from array import array
 import json
+import logging
 import sqlite3
 import uuid
+from contextlib import closing
 
+from .continuation import DEMO
+from .evolution import clean, recall, replay
 from .identity import Perspective
 from .profiles import compact
-from .story_index import VERSION, relevance
-from .continuation import DEMO
-from .evolution import clean, replay, recall
+from .ranking import EARLY, rank
+from .story_index import VERSION, cosine, load_vec, query_vector
 
 
 def dump(obj):
@@ -132,7 +131,7 @@ class World:
             self.name, self.graph = row[0], json.loads(row[1])
             self.log = [
                 json.loads(x)
-                for x, in db.execute(
+                for (x,) in db.execute(
                     "SELECT item FROM log WHERE world=? ORDER BY seq", (self.id,)
                 )
             ]
@@ -155,7 +154,11 @@ class World:
             if digest(book, node) != node["digest"]:
                 raise ValueError("已读剧本发生变化，请核对原作版本后重试。")
             self.ranges.append((node["scene"], node["first"], visit["end"]))
-            self.facts.extend(f for f in node["facts"] if f["line"] <= visit["end"])
+            self.facts.extend(
+                f
+                for f in sorted(node["facts"], key=lambda f: f["line"])
+                if f["line"] <= visit["end"]
+            )
             if visit.get("edge"):
                 self.choices.append(visit["edge"])
         self.node = node
@@ -179,28 +182,24 @@ class World:
         db.execute("PRAGMA foreign_keys=ON")
         return db
 
-    def similarities(self, index, query):
+    def similarities(self, index, query, vector=None):
         if not self.turns or not index.ready or not query:
             return {}
         try:
-            vector = array(
-                "f",
-                index.encoder(["为这个句子生成表示以用于检索相关文章：" + query])[0],
-            )
-            norm = math.hypot(*vector)
-            scores = {}
+            if vector is None:
+                vector = query_vector(index, query)
             with closing(self.connect()) as db:
+                load_vec(db)
                 rows = db.execute(
-                    "SELECT seq,paragraph,vector FROM embeddings WHERE world=? AND version=? AND seq<=?",
-                    (self.id, VERSION, self.rev),
+                    """SELECT seq,paragraph,vec_distance_cosine(vector,?) FROM embeddings
+                    WHERE world=? AND version=? AND seq<=? AND length(vector)=?""",
+                    (vector, self.id, VERSION, self.rev, len(vector)),
                 )
-                for seq, paragraph, raw in rows:
-                    v = array("f", raw)
-                    denom = norm * math.hypot(*v)
-                    if denom and len(vector) == len(v):
-                        score = sum(x * y for x, y in zip(vector, v)) / denom
-                        scores[seq - self.rev + len(self.turns), paragraph] = score
-            return scores
+                return {
+                    (seq - self.rev + len(self.turns), j): cosine(d)
+                    for seq, j, d in rows
+                    if d is not None
+                }
         except Exception:
             logging.exception("Continuation vector search unavailable")
             return {}
@@ -330,7 +329,7 @@ class World:
                     (
                         ("续写 · " + x["turn"]["wish"][:35])
                         if "turn" in x
-                        else f"{x.get('label','')} → {x['node']} · 第 {x['end']} 行"
+                        else f"{x.get('label', '')} → {x['node']} · 第 {x['end']} 行"
                     )
                     for x in self.log
                 ],
@@ -353,18 +352,37 @@ class World:
 
         resolve = self.view.canonical
         relations = {}
+        earliest = {}
         facts = []
         for f in self.facts:
             if who not in map(resolve, f["known"]):
                 continue
             if "pair" in f:
                 pair = tuple(sorted(map(resolve, f["pair"])))
+                relations.pop(pair, None)
                 relations[pair] = "与".join(pair) + "：" + f["text"]
+                earliest.setdefault(pair, relations[pair])
             else:
                 facts.append(f["text"])
-        facts.reverse()
-        facts.sort(key=lambda text: relevance(query, text), reverse=True)
-        return fit([*reversed(relations.values()), *facts], 600, gate)
+        names = {name for pair in relations for name in pair}
+
+        def prioritize(values):
+            visible = [v for v in values if gate.safe(v)]
+            rows = [(dict(text=v), None) for v in visible]
+            best = [r["text"] for r in rank(query, rows, 12, names)]
+            fallback = visible if EARLY.search(query) else reversed(visible)
+            return list(dict.fromkeys([*best, *fallback]))
+
+        current = prioritize(relations.values())
+        if EARLY.search(query):
+            past = prioritize(
+                ["最早记录：" + v for k, v in earliest.items() if v != relations[k]]
+            )
+            current = ["当前记录：" + v for v in current]
+            return fit(
+                [*current[:1], *past, *current[1:], *prioritize(facts)], 600, gate
+            )
+        return fit([*current, *prioritize(facts)], 600, gate)
 
     def payload(self, who, query, gate, index):
 
@@ -384,11 +402,8 @@ class World:
                     left -= len(p) + 1
                 else:
                     left = 0
-                    semantic = scores.get((i, j), 0)
-                    lexical = relevance(query, p)
-                    if lexical or semantic >= 0.5:
-                        past.append((lexical + semantic, f"第{i}轮 · {p}"))
-        past.sort(key=lambda row: row[0], reverse=True)
+                    past.append((dict(text=p, turn=i), scores.get((i, j))))
+        past = rank(query, past[::-1], 32, [who], threshold=0.5)
         return dict(
             history="\n".join(reversed(recent)),
             memory={
@@ -398,7 +413,9 @@ class World:
                 "玩家已选路径（作者参考）": "\n".join(
                     reversed(fit(reversed(decisions), 400).splitlines())
                 ),
-                "相关早期续写（作者参考）": fit((p for _, p in past), 1200),
+                "相关早期续写（作者参考）": fit(
+                    (f"第{r['turn']}轮 · {r['text']}" for r in past), 1200
+                ),
             },
         )
 

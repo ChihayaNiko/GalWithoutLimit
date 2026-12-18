@@ -1,14 +1,15 @@
 """CPU-only indexing of the local script, with progress-limited retrieval."""
 
 import hashlib
-from functools import lru_cache
-import json
 import logging
 import sqlite3
 import sys
 import threading
 from contextlib import closing
+from functools import lru_cache
 from pathlib import Path
+
+from .ranking import rank
 
 RUN = Path(__file__).resolve().parents[1] / "runs"
 VERSION = "bge-small-zh-v1.5-int8-v1"
@@ -60,9 +61,13 @@ def chunks(book):
     for key, lines in book.items():
         for i in range(0, len(lines), 6):
             text = "\n".join(f"{w}：{t}" for w, t in lines[i : i + 6])
-            yield key, i + 1, min(i + 6, len(lines)), text, hashlib.sha256(
-                (VERSION + text).encode()
-            ).hexdigest()
+            yield (
+                key,
+                i + 1,
+                min(i + 6, len(lines)),
+                text,
+                hashlib.sha256((VERSION + text).encode()).hexdigest(),
+            )
 
 
 class StoryIndex:
@@ -73,14 +78,8 @@ class StoryIndex:
         self.ready = False
 
     def connect(self):
-        import sqlite_vec
-
         db = sqlite3.connect(self.path, timeout=10)
-        db.enable_load_extension(True)
-        try:
-            sqlite_vec.load(db)
-        finally:
-            db.enable_load_extension(False)
+        load_vec(db)
         return db
 
     def build(self, book, encoder=None):
@@ -125,14 +124,17 @@ class StoryIndex:
     def search(self, key, n, query):
         if not self.ready:
             return []
-        vector = self.encoder(["为这个句子生成表示以用于检索相关文章：" + query])[0]
+        vector = query_vector(self, query)
         with closing(self.connect()) as db:
             rows = db.execute(
-                """SELECT first,last,body,vec_distance_cosine(vector,?) AS distance
-            FROM memories WHERE scene=? AND last<=? ORDER BY distance,first LIMIT 4""",
+                """SELECT first,last,body,vec_distance_cosine(vector,?)
+                FROM memories WHERE scene=? AND last<=? ORDER BY first""",
                 (vector, key, n),
             )
-            return [dict(first=a, last=b, text=t) for a, b, t, _ in rows]
+            candidates = [
+                (dict(first=a, last=b, text=t), cosine(d)) for a, b, t, d in rows
+            ]
+        return rank(query, candidates, 4, speakers(candidates))
 
     def start(self, book):
         def run():
@@ -148,33 +150,51 @@ class StoryIndex:
 index = StoryIndex(RUN / "story-v1.sqlite3")
 
 
-def relevance(query, text):
-    query = query.strip().lower()
-    text = text.lower()
-    if not query:
-        return 0
-    return (20 if query in text else 0) + sum(
-        pair in text for pair in {query[i : i + 2] for i in range(len(query) - 1)}
-    )
+def load_vec(db):
+    import sqlite_vec
+
+    db.enable_load_extension(True)
+    try:
+        sqlite_vec.load(db)
+    finally:
+        db.enable_load_extension(False)
 
 
-def search_path(index, book, ranges, turns, query, limit=6, similarities=None):
+def query_vector(index, query):
+    return index.encoder(["为这个句子生成表示以用于检索相关文章：" + query])[0]
+
+
+def cosine(distance):
+    return None if distance is None else 1 - distance
+
+
+def speakers(rows):
+    return {
+        line.partition("：")[0]
+        for row, _ in rows
+        for line in row["text"].splitlines()
+        if "：" in line
+    }
+
+
+def search_path(index, book, ranges, turns, query, limit=6, world=None):
     """Rank only complete authorized slices. Never return stale cached text."""
     scores = {}
+    similarities = {}
     if index.ready:
         try:
-            vector = index.encoder(["为这个句子生成表示以用于检索相关文章：" + query])[
-                0
-            ]
+            vector = query_vector(index, query)
+            if world and turns:
+                similarities = world.similarities(index, query, vector)
             with closing(index.connect()) as db:
                 for scene, start, end in ranges:
                     rows = db.execute(
                         """SELECT first,last,digest,vec_distance_cosine(vector,?) FROM memories
-                        WHERE scene=? AND first>=? AND last<=? ORDER BY 4 LIMIT ?""",
-                        (vector, scene, start, end, limit),
+                        WHERE scene=? AND first>=? AND last<=?""",
+                        (vector, scene, start, end),
                     )
                     for a, b, h, distance in rows:
-                        scores[scene, a, b, h] = 1 - distance
+                        scores[scene, a, b, h] = cosine(distance)
         except Exception:
             logging.exception("Scoped vector retrieval unavailable")
     hits = []
@@ -187,16 +207,28 @@ def search_path(index, book, ranges, turns, query, limit=6, similarities=None):
                 seen.add((scene, a, b))
                 text = "\n".join(f"{w}：{t}" for w, t in book[scene][a - 1 : b])
                 h = hashlib.sha256((VERSION + text).encode()).hexdigest()
-                score = scores.get((scene, a, b, h), 0) + relevance(query, text)
-                hits.append((score, dict(scene=scene, first=a, last=b, text=text)))
+                hits.append(
+                    (
+                        dict(scene=scene, first=a, last=b, text=text),
+                        scores.get((scene, a, b, h)),
+                    )
+                )
             a = b + 1
+    names = speakers(hits)
+    original = len(hits)
     for i, t in enumerate(turns, 1):
         for j, p in enumerate(t["paragraphs"], 1):
-            score = relevance(query, p) + (similarities or {}).get((i, j), 0)
-            if score > 0:
-                hits.append(
-                    (score, dict(scene=f"续写第 {i} 轮", first=j, last=j, text=p))
+            hits.append(
+                (
+                    dict(scene=f"续写第 {i} 轮", first=j, last=j, text=p),
+                    similarities.get((i, j)),
                 )
-    hits.reverse()
-    hits.sort(key=lambda hit: hit[0], reverse=True)
-    return [row for score, row in hits[:limit]]
+            )
+    results = rank(query, hits, limit, names)
+    # Preserve the reader's context fallback even during reindexing.
+    for i in range(original - 1, -1, -1):
+        if len(results) >= limit:
+            break
+        if hits[i][0] not in results:
+            results.append(hits[i][0])
+    return results
