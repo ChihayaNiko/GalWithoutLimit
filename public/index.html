@@ -10,6 +10,10 @@ button,select,input,textarea{font:inherit;color:inherit;border:1px solid #d6c8b9
 [hidden]{display:none!important}pre{white-space:pre-wrap;overflow-wrap:anywhere}button,summary{cursor:pointer}button:disabled{opacity:.45;cursor:default}.primary{background:#77364a;color:white;border-color:#77364a}
 textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-wrap}#context{max-height:220px;overflow:auto;font-size:15px}
 #page{background:#203935;color:#f6f2de;padding:24px}#text{font:20px/2 Georgia,serif;min-height:7em}#status{color:#88394b;position:sticky;bottom:0;background:#f6f3ed;padding:6px}#choices button{margin:6px 5px 6px 0}#page button{color:#26423e}#file{width:100%}
+#afterBox{border-top:4px solid #326354}#afterBox h2{margin:0}
+#afterBox pre{max-height:13em;overflow:auto;background:#f5f3eb;padding:12px;border-radius:8px}
+#afterBox select{max-width:100%}#endingList{width:100%}
+#afterBox label{display:block}#afterBox .row{margin-top:10px}
 </style>
 <header><b>GalWithoutLimit</b><small>Qwen · 本地建库　 /　DeepSeek · 分析、决策、续写与审查</small></header>
 <h1>本地游戏续写</h1>
@@ -17,6 +21,22 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <p><button id="exe" class="primary">添加游戏 EXE</button> <button id="folder">仅导入剧本目录</button></p>
 <small>选择实际显示游戏窗口的程序，不会启动它。登记后自动扫描所在目录，游戏运行时识别窗口对白。两种模式均扫描可读剧本和 XP3 内的文本。目录模式不观察窗口。</small>
 <div id="report"></div></section>
+<section id="afterBox">
+<div class="row"><h2>从结局开始 · 后日谈</h2><button id="browseEnds" class="primary">选择结局</button></div>
+<small>不用重玩。选定一条线的终幕，另开存档。想从任意进度续写，继续使用下方的定位与世界线。</small>
+<div id="endPanel" hidden>
+<p id="endingCount"></p>
+<label>路线与结局<select id="endingList"></select></label>
+<div id="endCard" hidden>
+<div class="row"><label>视角人物 <select id="endingWho"></select></label><small id="endLocation"></small></div>
+<pre id="endEvidence"></pre>
+<div class="row"><button id="deepEnd">分析当前结局</button><button id="allEnds">逐条分析已列路线</button></div>
+<small>上述分析会向 DeepSeek 分线发送终幕笔记和末尾最多 4,000 字，每条线单独计费。摘要仅缓存在本浏览器。</small>
+<label>结局前情 · 可修改<textarea id="endBrief" maxlength="1200" rows="4"></textarea></label>
+<label>想看的后续<textarea id="endWish" rows="2" maxlength="500" placeholder="例如，一年后两人回到初遇的地方，兑现当时的约定。"></textarea></label>
+<div class="row"><button id="localEnd">只建立结局存档</button><button id="playEnd" class="primary">准备后日谈 →</button></div>
+<small>准备时由 DeepSeek 推演人物行动。核对本线记忆并确认后，再生成、审查和入档。每次开始均新建存档。</small>
+</div></div></section>
 <section><div class="row"><b id="agent">检查剧情读取 Agent…</b><button id="pause">暂停观察</button></div>
 <progress id="progress" style="width:100%;accent-color:#77364a"></progress>
 <div class="row" id="resumeBox"><small id="position"></small><button class="primary" id="resume" hidden>继续上次进度</button></div>
@@ -423,11 +443,12 @@ $('actors').onchange=resetPlans
 wish.oninput=()=>{resetPreview();$('plans').value=''}
 wish.onchange=()=>{save();showTimeline().catch(e=>status(e.message))}
 $('draft').onchange=()=>{draftMeta=null;save()}
-$('decide').onclick=()=>run('DeepSeek 正在分别推演各人物的行动…',async()=>{
+$('decide').onclick=()=>run('DeepSeek 正在分别推演各人物的行动…',decideActions)
+async function decideActions(){
  checkDirection()
  const result=await call({...pos(),action:'decide',actors:actors(),wish:wish.value,...source()})
  $('plans').value=result.plans;save()
-})
+}
 async function reviewDraft(){
  checkDirection()
  const paragraphs=$('draft').value.split('\n').map(p=>p.trim()).filter(Boolean)
@@ -463,7 +484,8 @@ async function reviewDraft(){
  requestAnimationFrame(()=>$('page').scrollIntoView({block:'center'}))
 }
 $('review').onclick=()=>run('DeepSeek 审查中…',reviewDraft)
-$('go').onclick=()=>run(world&&!preview?'整理本线记忆…':'DeepSeek 正在续写…',async()=>{
+$('go').onclick=()=>run(world&&!preview?'整理本线记忆…':'DeepSeek 正在续写…',generate)
+async function generate(){
  checkDirection()
  if($('draft').value.trim())throw Error('还有未入档草稿，请先审查或清空草稿。')
  if(!$('plans').value.trim())throw Error('请先推演人物行动，核对意向后再发送。')
@@ -484,7 +506,7 @@ $('go').onclick=()=>run(world&&!preview?'整理本线记忆…':'DeepSeek 正在
  $('draft').value=data.paragraphs.join('\n')
  save();status('DeepSeek 正在审查续写…')
  await reviewDraft()
-})
+}
 function move(i){index=i;render();save()}
 $('prev').onclick=()=>move(index-1)
 $('next').onclick=()=>move(index+1)
@@ -549,6 +571,7 @@ $('reloadWorld').onclick=$('world').onchange=()=>run('读取存档…',async()=>
  await loadGame(game)
 })
 async function loadGame(id){
+ $('endPanel').hidden=true;endCards=[];endCard=null;$('endWish').value=''
  invalidate();world=null;displayWorld(null);$('graph').value='';$('worldName').value=''
  const {games}=await call({action:'games'})
  game=Object.hasOwn(games,id)?id:Object.keys(games)[0]||''
@@ -577,6 +600,71 @@ for(const mode of ['folder','exe'])$(mode).onclick=()=>run('请在本机窗口�
  if(result.game)await loadGame(result.game)
 })
 $('rescan').onclick=()=>run('更新剧本…',async()=>{await call({action:'rescan'});await refresh()})
-await run('读取场景…',()=>loadGame(localStorage.getItem('gal.selected')||''))
+let endCards=[],endCard=null
+const endCache=c=>'gal.end.v1.'+JSON.stringify([game,c.key,c.n,c.version])
+async function showEnding(){
+ const item=endCards[Number($('endingList').value)]
+ $('endCard').hidden=true;endCard=null
+ if(!item)return
+ const c=item.version?item:{...item,...await call({action:'ending-info',key:item.key,n:item.n})}
+ Object.assign(item,c);endCard=item
+ $('endingWho').replaceChildren(...c.cast.map(w=>new Option(w,w)))
+ if(c.cast.includes(c.who))$('endingWho').value=c.who
+ $('endLocation').textContent=c.key+' · 第 '+c.n+' 行'
+ $('endEvidence').textContent=[...c.points,'终幕原文',c.tail].join('\n')
+ $('endBrief').value=localStorage.getItem(endCache(c))||c.points.join('\n')||'从本线最后一幕之后开始，沿用终幕已确认的事实。'
+ $('endCard').hidden=false
+}
+$('browseEnds').onclick=()=>run('按路线整理结局与关系…',async()=>{
+ const {endings}=await call({action:'endings'})
+ endCards=endings
+ for(const r of routes){
+  const key=r.scenes.at(-1),n=r.limits?.[key]||info.scenes[key]
+  if(key!==info.demo&&info.scenes[key]>=n)endCards.push({title:r.name,kind:'自定义路线',key,n})
+ }
+ const count=endCards.length
+ const keys=Object.keys(info.scenes).filter(k=>k!==info.demo)
+ for(const key of keys)endCards.push({title:key,kind:'手动指定终幕',key,n:info.scenes[key]})
+ $('endingCount').textContent=keys.length?'以下包含剧透。找到 '+count+' 条路线或候选，按最后一幕建立记忆，不合并分歧剧情。也可手动指定任一场景。':'暂时没有可用剧本，请先导入游戏或等待扫描完成。'
+ $('endingList').replaceChildren(...endCards.map((c,i)=>new Option(c.kind+' · '+c.title,i)))
+ $('allEnds').hidden=!count
+ $('endPanel').hidden=false
+ await showEnding()
+})
+$('endingList').onchange=()=>run('读取终幕…',showEnding)
+async function analyzeEnd(c){
+ const result=await call({action:'ending-analyze',key:c.key,n:c.n,version:c.version,send:true})
+ localStorage.setItem(endCache(c),result.summary)
+ if(c===endCard)$('endBrief').value=result.summary
+}
+$('deepEnd').onclick=()=>run('DeepSeek 正在分析结局…',()=>analyzeEnd(endCard))
+$('allEnds').onclick=()=>run('整理各线终幕…',async()=>{
+ const cards=endCards.filter(c=>c.kind!=='手动指定终幕')
+ if(!confirm('将依次向 DeepSeek 发送最多 '+cards.length+' 条路线的终幕资料，产生 API 费用。已缓存的结局将跳过。继续吗？'))return
+ for(const [i,c] of cards.entries()){
+  status('分析结局 '+(i+1)+' / '+cards.length+' · '+c.title)
+  if(!c.version)Object.assign(c,await call({action:'ending-info',key:c.key,n:c.n}))
+  if(!localStorage.getItem(endCache(c)))await analyzeEnd(c)
+ }
+ $('endingCount').textContent='已整理 '+cards.length+' 条路线。请选择想继续的结局。'
+})
+async function startEnding(prepare){
+ const c=endCard,person=$('endingWho').value
+ if(!c)throw Error('请重新选择结局。')
+ if(prepare&&!info.cloud)throw Error('请配置 DeepSeek，或只建立结局存档。')
+ const summary=$('endBrief').value.trim(),direction=$('endWish').value.trim()||'从原作结局之后开始，写一段符合人物关系与性格的日常后日谈。'
+ save()
+ const next=await call({action:'ending-start',key:c.key,n:c.n,title:c.title.slice(0,100),version:c.version})
+ await openWorld(next.world,person)
+ brief.value=c.title+' · '+(summary||'承接原作终幕。')
+ wish.value=direction
+ for(const opt of $('actors').options)opt.selected=opt.value==='将臣'
+ save();$('endPanel').hidden=true
+ $('notes').scrollIntoView({block:'center'})
+ if(prepare){await decideActions();await generate()}
+}
+$('localEnd').onclick=()=>run('建立独立结局存档…',()=>startEnding(false))
+$('playEnd').onclick=()=>run('建立存档并推演人物行动…',()=>startEnding(true))
+await run('读取场景…' ,()=>loadGame(localStorage.getItem('gal.selected')||''))
 setInterval(()=>{if(!busy&&!document.hidden)refresh().catch(()=>status('本地服务连接中断'))},4000)
 </script></html>

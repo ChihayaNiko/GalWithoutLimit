@@ -134,6 +134,12 @@ def handle(data, api_key=""):
     if action == "write" and "world" not in data:
         return write(data, api_key)
     book = game.book.copy() if game else {**library(), DEMO: OPENING}
+    if action in ("endings", "ending-info", "ending-start", "ending-analyze"):
+        from .endings import handle as ending_request
+
+        return ending_request(
+            data, book, knowledge, game.folder if game else RUN, not game, api_key
+        )
     world = None
     if "world" in data or str(action).startswith("world-"):
         from .worldlines import World

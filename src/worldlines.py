@@ -230,7 +230,7 @@ class World:
             )
         return dict(world=self.id, revision=self.rev + 1)
 
-    def manage(self, data):
+    def manage(self, data, *, ending=None):
         action = self.action
         if action == "world-list":
             with closing(self.connect()) as db:
@@ -259,6 +259,10 @@ class World:
                 validate(graph, self.book)
                 key = graph["start"]
                 items = [dict(node=key, end=graph["nodes"][key]["first"])]
+                graph.pop("epilogue", None)
+                if ending is not None:
+                    graph["epilogue"] = ending
+                    items[0]["end"] = graph["nodes"][key]["last"]
                 parent = None
             else:
                 at = data.get("at")
@@ -408,6 +412,17 @@ class World:
             history="\n".join(reversed(recent)),
             memory={
                 "视角": who,
+                **(
+                    {
+                        "原作结局（作者参考）": self.graph["epilogue"]["title"]
+                        + "\n"
+                        + "\n".join(self.graph["epilogue"]["points"])
+                        + "\n终幕原文：\n"
+                        + self.graph["epilogue"]["tail"]
+                    }
+                    if "epilogue" in self.graph
+                    else {}
+                ),
                 "原作已知事实与关系": personal,
                 "续写人物变化": changes,
                 "玩家已选路径（作者参考）": "\n".join(
