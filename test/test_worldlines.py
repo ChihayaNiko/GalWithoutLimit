@@ -109,6 +109,17 @@ class Worlds(TestCase):
         other = self.call("preview", who="乙", wish="最早的关系")
         self.assertNotIn("仅甲知情", str(other))
 
+    def test_failed_cloud_extraction_does_not_commit(self):
+        self.finish()
+        with patch(
+            "src.deepseek.DeepSeek.complete",
+            side_effect=[dict(issues=[]), RuntimeError("超时")],
+        ):
+            with self.assertRaisesRegex(RuntimeError, "超时"):
+                self.call("review", who="甲", wish="继续", paragraphs=["草稿"])
+        reopened = World(self.root / "worldlines.sqlite3", self.book, self.ref)
+        self.assertEqual(reopened.turns, [])
+
     def test_game_scope_and_graph_validation(self):
         other = SimpleNamespace(
             folder=self.root / "other",
@@ -140,9 +151,11 @@ class Worlds(TestCase):
         self.assertIn("甲线独有", matches)
         self.assertNotIn("互斥标记", matches)
         self.assertNotIn("未来标记", matches)
-        with patch("src.reading.ask", return_value="笔记") as model:
+        with patch.object(
+            reading.DeepSeek, "complete", return_value=dict(brief="笔记")
+        ) as model:
             self.call("analyze", who="甲", wish="标记")
-            prompt = model.call_args.args[0]
+            prompt = str(model.call_args.args[2])
             self.assertIn("共同的船票", prompt)
             self.assertNotIn("互斥标记", prompt)
             self.assertNotIn("未来标记", prompt)

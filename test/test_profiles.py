@@ -70,10 +70,13 @@ class ProfileTests(TestCase):
         restored = Knowledge(self.k.path)
         restored.sync({"s": self.lines})
         self.assertFalse(restored.profile_step())
-        with patch("src.knowledge.legacy", restored), patch.object(
-            reading, "library", return_value={"s": self.lines}
-        ), patch("src.reading.ask", return_value="摘要") as model, patch(
-            "src.story_index.index.search", return_value=[]
+        with (
+            patch("src.knowledge.legacy", restored),
+            patch.object(reading, "library", return_value={"s": self.lines}),
+            patch.object(
+                reading.DeepSeek, "complete", return_value=dict(brief="摘要")
+            ) as model,
+            patch("src.story_index.index.search", return_value=[]),
         ):
             req = dict(key="s", who="甲", n=10)
             dossier = reading.handle(dict(req, action="profile"))["profile"]
@@ -81,8 +84,8 @@ class ProfileTests(TestCase):
                 [e["text"] for e in dossier["人物关系"]["信任程度"]],
                 ["愿意托付", "不再信任"],
             )
-            reading.handle(dict(req, action="analyze"))
-            prompt = model.call_args.args[0]
+            reading.handle(dict(req, action="analyze"), "fake")
+            prompt = str(model.call_args.args[2])
             self.assertIn("不再信任", prompt)
             for text in ("突然生气", "秘密内容", "未知内容", "愿意托付"):
                 self.assertNotIn(text, prompt)

@@ -11,7 +11,7 @@ button,select,input,textarea{font:inherit;color:inherit;border:1px solid #d6c8b9
 textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-wrap}#context{max-height:220px;overflow:auto;font-size:15px}
 #page{background:#203935;color:#f6f2de;padding:24px}#text{font:20px/2 Georgia,serif;min-height:7em}#status{color:#88394b;position:sticky;bottom:0;background:#f6f3ed;padding:6px}#choices button{margin:6px 5px 6px 0}#page button{color:#26423e}#file{width:100%}
 </style>
-<header><b>GalWithoutLimit</b><small>Qwen 3.5 · 本地分析　 /　DeepSeek · 续写</small></header>
+<header><b>GalWithoutLimit</b><small>Qwen · 本地建库　 /　DeepSeek · 分析、决策、续写与审查</small></header>
 <h1>本地游戏续写</h1>
 <section><div class="row"><label>我的游戏 <select id="games"></select></label><button id="rescan">重新扫描</button></div>
 <p><button id="exe" class="primary">添加游戏 EXE</button> <button id="folder">仅导入剧本目录</button></p>
@@ -50,7 +50,7 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 </details></section>
 <details id="locateFile"><summary>根据游戏观察记录定位</summary><input id="file" type="file" accept=".json"><small>选择观察器生成的 timeline.json，仅在本机匹配。</small></details>
 <section><div class="row"><h2 id="work">当前场景</h2><small>最近 12 行</small></div><p id="context"></p>
-<div class="row"><label>人物 <select id="who"></select></label><button id="analyze" class="primary" disabled>用千问分析人物</button></div></section>
+<div class="row"><label>人物 <select id="who"></select></label><button id="analyze" class="primary" disabled>用 DeepSeek 深度分析</button></div><small>点击分析会把人物名、筛选后的本人台词和可见记忆发给 DeepSeek，使用 API 额度。仅定位或查看档案不会发送。</small></section>
 <details id="lookup" hidden><summary>检索本游戏的向量库 · 仅本地</summary>
 <small id="scope">只搜索当前文件或场景中截至所选行的完整片段，每段最多六行。</small>
 <div class="row"><input id="query" maxlength="200" placeholder="输入情节或一句话" aria-label="查询剧情"><button id="search">搜索记忆</button></div>
@@ -77,22 +77,22 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <canvas id="relationPlot" role="img" width="940" height="300" style="width:100%" hidden></canvas>
 <div id="evolutionBody"></div></details></section>
 <div id="editor" hidden>
-<details id="sources" hidden><summary>千问参考的本地记忆</summary><div id="references" style="white-space:pre-wrap"></div></details>
+<details id="sources" hidden><summary>人物分析参考的本地记忆</summary><div id="references" style="white-space:pre-wrap"></div></details>
 <details id="notes" open><summary>人物视角摘要 · 发送前可补充公开前情</summary><textarea id="brief" placeholder="点击上方人物分析，或填写已确认的前情" rows="6" maxlength="1600" aria-label="摘要"></textarea></details>
 <section id="page" hidden><div class="row"><span id="counter"></span><button id="undo">撤回本轮</button></div><p id="text"></p>
 <div class="row"><button id="prev">上一段</button><button id="next">下一段</button></div><div id="choices"></div></section>
 <section><h2>你希望接下来发生什么？</h2>
 <textarea id="wish" rows="3" maxlength="500" placeholder="写下一个动作、一句想说的话，或希望故事走向的结局。"></textarea>
-<details open><summary>独立人物决策 · 本地推演</summary>
+<details open><summary>独立人物决策 · DeepSeek</summary>
 <label>同场人物（按住 Ctrl 可多选，最多两位）<select id="actors" multiple size="3"></select></label>
-<button id="decide">推演人物行动</button>
+<button id="decide">推演人物行动</button><small>按人物分别发送可见档案、台词片段、个人记忆和可见方向，每人单独调用 DeepSeek。</small>
 <textarea id="plans" rows="3" maxlength="800" placeholder="推演后可核对或修改人物意向"></textarea></details>
-<small id="sendHint">点击发送将摘要、行动意向、本次要求和最近 3600 字续写记录发给 DeepSeek，消耗 API 额度。生成后由本地千问审查。也可在下方直接输入草稿，仅在本机处理。</small>
+<small id="sendHint">点击发送将摘要、行动意向、本次要求和最近 3600 字续写记录发给 DeepSeek，消耗 API 额度。</small><small>生成后自动审查。审查会把草稿、人物档案、知情限制（含秘密关键词）、意向和相关记忆主题发给 DeepSeek，用于审查、必要的修正、复审与事件提取，可能产生多次 API 费用。手写草稿点击审查后也会发送。</small>
 <details id="previewBox" hidden><summary>发送前核对 · 本线记忆和近期正文</summary><pre id="previewText"></pre></details>
-<details id="draftBox"><summary>本地草稿与审查</summary>
+<details id="draftBox"><summary>本地草稿与云端审查</summary>
 <textarea id="draft" rows="6" maxlength="2400" placeholder="输入续写内容，每行一段。草稿通过审查后才会更新人物状态。"></textarea>
 <p id="issues" role="status" style="white-space:pre-wrap"></p>
-<button id="review">本地审查并入档</button></details>
+<button id="review">用 DeepSeek 审查并入档</button></details>
 <div class="row"><button id="go" class="primary">发送并生成后续</button><button id="clear">清除当前存档</button></div></section></div>
 <div id="status" role="status"></div>
 <script type="module">
@@ -173,8 +173,8 @@ async function run(message,fn){
  finally{
  busy=false
  document.querySelectorAll('input,select,textarea,button').forEach(e=>e.disabled=false)
- $('analyze').disabled=!ready
- $('go').disabled=!info?.cloud
+ $('analyze').disabled=!ready||!info?.cloud
+ for(const id of ['go','decide','review'])$(id).disabled=!info?.cloud
  $('read').disabled=!scene.value
  render()
  }
@@ -291,7 +291,7 @@ async function analyze(){
  const data=await call({...pos(),action:'analyze',wish:wish.value})
  memory=data.memory||'';evidence=data.evidence;brief.value=data.brief;$('editor').hidden=false;$('notes').open=true;save();brief.scrollIntoView({block:'center'})
 }
-$('analyze').onclick=()=>run('千问正在本机分析人物与前情…',analyze)
+$('analyze').onclick=()=>run('DeepSeek 正在分析人物与前情…',analyze)
 let knowledgeRows=[],paused=false
 function showCards(){
  const chosen=$('category').value
@@ -406,11 +406,11 @@ async function refresh(change){
  $('resume').hidden=!latest || !info.scenes[latest.key]
 }
 $('pause').onclick=()=>run('更新观察设置…',()=>refresh(!enabled))
-$('resume').onclick=()=>run('定位并整理人物记忆…',async()=>{
+$('resume').onclick=()=>run('正在恢复进度…',async()=>{
  const hit=latest
  scene.value=hit.key;line.value=hit.n
  await read(null,hit.session)
- if(!brief.value)await analyze()
+ if(!brief.value)$('analyze').focus()
  else wish.focus()
 })
 function checkDirection(){
@@ -423,7 +423,7 @@ $('actors').onchange=resetPlans
 wish.oninput=()=>{resetPreview();$('plans').value=''}
 wish.onchange=()=>{save();showTimeline().catch(e=>status(e.message))}
 $('draft').onchange=()=>{draftMeta=null;save()}
-$('decide').onclick=()=>run('千问正在分别推演各人物的行动…',async()=>{
+$('decide').onclick=()=>run('DeepSeek 正在分别推演各人物的行动…',async()=>{
  checkDirection()
  const result=await call({...pos(),action:'decide',actors:actors(),wish:wish.value,...source()})
  $('plans').value=result.plans;save()
@@ -435,7 +435,7 @@ async function reviewDraft(){
  $('draftBox').open=true
  $('issues').textContent='草稿尚未通过审查。'
  save()
- $('issues').textContent='千问正在检查人格、关系、记忆与知情范围…'
+ $('issues').textContent='DeepSeek 正在检查人格、关系、记忆与知情范围…'
  let checked
  try{
   checked=await call({...pos(),action:'review',paragraphs,plans:$('plans').value,actors:actors(),wish:wish.value,...source(),choices:draftMeta?.choices||[]})
@@ -462,7 +462,7 @@ async function reviewDraft(){
  save();updateBranches()
  requestAnimationFrame(()=>$('page').scrollIntoView({block:'center'}))
 }
-$('review').onclick=()=>run('本地审查中…',reviewDraft)
+$('review').onclick=()=>run('DeepSeek 审查中…',reviewDraft)
 $('go').onclick=()=>run(world&&!preview?'整理本线记忆…':'DeepSeek 正在续写…',async()=>{
  checkDirection()
  if($('draft').value.trim())throw Error('还有未入档草稿，请先审查或清空草稿。')
@@ -482,7 +482,7 @@ $('go').onclick=()=>run(world&&!preview?'整理本线记忆…':'DeepSeek 正在
  const data=await call({...(world?{...pos(),confirmed}:{key:scene.value,history}),action:'write',send:true,brief:brief.value,wish:wish.value,plans:$('plans').value})
  draftMeta={choices:data.choices,model:data.model}
  $('draft').value=data.paragraphs.join('\n')
- save();status('本地千问正在审查续写…')
+ save();status('DeepSeek 正在审查续写…')
  await reviewDraft()
 })
 function move(i){index=i;render();save()}
@@ -569,7 +569,7 @@ async function loadGame(id){
  else if(scene.value)await read(last.who,last.session)
  else $('work').textContent='等待剧本或游戏对白'
  await refresh()
- if(!info.cloud)throw Error('未配置 DeepSeek，仍可在本机建库和分析。')
+ if(!info.cloud)throw Error('未配置 DeepSeek。可在本机建库和查看档案，深度分析、决策、续写与审查需要 API 密钥。')
 }
 $('games').onchange=()=>run('切换游戏…',()=>loadGame($('games').value))
 for(const mode of ['folder','exe'])$(mode).onclick=()=>run('请在本机窗口选择游戏…',async()=>{

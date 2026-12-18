@@ -14,9 +14,7 @@ def change(kind, text="我交出钥匙", **kw):
 
 
 def model(*rows):
-    return patch.object(
-        ev, "ask", side_effect=[json.dumps(r, ensure_ascii=False) for r in rows]
-    )
+    return patch.object(reading.DeepSeek, "complete", side_effect=rows)
 
 
 class ReplayTests(TestCase):
@@ -100,15 +98,17 @@ class AgentTests(TestCase):
         row = dict(stance="拒绝", action="先检查船票")
         events = [[dict(change("获悉", "未公开的船号"), name="小满")]]
         with model(row, row) as spy:
-            plans = reading.handle(dict(self.req, action="decide", ledger=events))[
-                "plans"
-            ]
+            plans = reading.handle(
+                dict(self.req, action="decide", ledger=events), "fake"
+            )["plans"]
             self.assertIn("拒绝", plans)
-            self.assertIn("未公开的船号", spy.call_args_list[0].args[0])
-            self.assertNotIn("未公开的船号", spy.call_args_list[1].args[0])
-            self.assertNotIn("如果它再响一次", spy.call_args_list[1].args[0])
+            self.assertIn("未公开的船号", str(spy.call_args_list[0].args[2]))
+            self.assertNotIn("未公开的船号", str(spy.call_args_list[1].args[2]))
+            self.assertNotIn("如果它再响一次", str(spy.call_args_list[1].args[2]))
         with self.assertRaises(ValueError):
-            reading.handle(dict(self.req, action="decide", actors=["小满", "未出现"]))
+            reading.handle(
+                dict(self.req, action="decide", actors=["小满", "未出现"]), "fake"
+            )
 
     def test_repair_and_separate_extraction(self):
         fixed = "小满检查船票。"
@@ -125,13 +125,18 @@ class AgentTests(TestCase):
                     action="review",
                     plans="暂不执行的私有计划",
                     paragraphs=["小满知道了答案。"],
-                )
+                ),
+                "fake",
             )
             self.assertEqual(result["events"][0]["ref"], 1)
             self.assertEqual(result["paragraphs"], [fixed])
-            self.assertNotIn("暂不执行", spy.call_args.args[0])
-            self.assertNotIn("报时的人", spy.call_args.args[0])
+            self.assertNotIn("暂不执行", str(spy.call_args.args[2]))
+            self.assertNotIn("报时的人", str(spy.call_args.args[2]))
             self.assertTrue(result["corrections"])
+            self.assertEqual(
+                [c.args[0] for c in spy.call_args_list],
+                ["剧情审查", "剧情修正", "剧情审查", "续写事件提取"],
+            )
 
     def test_confirmed_promise_and_quote_repair(self):
         paragraphs = ["小满说：“明早一起去码头吧。”", "阿澈说：“一言为定。”"]
@@ -145,7 +150,9 @@ class AgentTests(TestCase):
             dict(name="阿澈", kind="经历", text="编造的事情", quote="虚构引文"),
         ]
         with model(dict(events=rows)):
-            result = ev.extract_events(paragraphs, ["小满", "阿澈"], {})
+            result = ev.extract_events(
+                paragraphs, ["小满", "阿澈"], {}, reading.DeepSeek("fake")
+            )
             self.assertEqual([e["name"] for e in result], ["小满", "阿澈"])
             self.assertEqual(result[1]["quote"], paragraphs[0])
             self.assertEqual(result[1]["confirmationRef"], 2)
@@ -157,12 +164,12 @@ class AgentTests(TestCase):
             dict(paragraphs=["仍然有问题"]),
             dict(issues=["还有问题"]),
         ):
-            result = reading.handle(req)
+            result = reading.handle(req, "fake")
             self.assertTrue(result["issues"])
             self.assertEqual(result["events"], [])
         invented = dict(events=[dict(change("获悉", "未发生的事"), name="小满")])
         with model(dict(issues=[]), invented, invented), self.assertRaises(ValueError):
-            reading.handle(req)
+            reading.handle(req, "fake")
 
     def test_cloud_request_keeps_local_material_private(self):
         req = dict(

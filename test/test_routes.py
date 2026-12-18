@@ -61,8 +61,9 @@ class RouteTests(TestCase):
         return reading.handle(
             dict(
                 dict(route=self.route, key="左", n=3, who="林夏", action="profile"),
-                **kwargs
-            )
+                **kwargs,
+            ),
+            "fake",
         )
 
     def test_aliases_prefix_and_rewind(self):
@@ -88,11 +89,14 @@ class RouteTests(TestCase):
         )
 
     def test_character_view_and_later_disclosure(self):
-        with patch.object(reading, "ask", return_value="整理完毕") as model, patch(
-            "src.story_index.index.search", side_effect=AssertionError
+        with (
+            patch.object(
+                reading.DeepSeek, "complete", return_value=dict(brief="整理完毕")
+            ) as model,
+            patch("src.story_index.index.search", side_effect=AssertionError),
         ):
             result = self.request(action="analyze")
-            prompt = model.call_args.args[0]
+            prompt = str(model.call_args.args[2])
             for term in (
                 "左线秘密",
                 "旁白",
@@ -106,17 +110,20 @@ class RouteTests(TestCase):
             for term in ("重要约定 阿明：还书", "重要约定 阿明：看展"):
                 self.assertIn(term, prompt)
             self.request(action="analyze", who="阿明")
-            self.assertIn("左线秘密", model.call_args.args[0])
+            self.assertIn("左线秘密", str(model.call_args.args[2]))
             self.request(action="analyze", key="尾", n=2)
-            self.assertIn("钥匙在花盆", model.call_args.args[0])
-            self.assertNotIn("被错误标为已知", model.call_args.args[0])
+            self.assertIn("钥匙在花盆", str(model.call_args.args[2]))
+            self.assertNotIn("被错误标为已知", str(model.call_args.args[2]))
             self.request(action="analyze")
-            self.assertNotIn("钥匙在花盆", model.call_args.args[0])
+            self.assertNotIn("钥匙在花盆", str(model.call_args.args[2]))
 
     def test_reject_unsafe_output(self):
-        with patch.object(
-            reading, "ask", return_value="钥匙，在花盆！"
-        ), self.assertRaises(ValueError):
+        with (
+            patch.object(
+                reading.DeepSeek, "complete", return_value=dict(brief="钥匙，在花盆！")
+            ),
+            self.assertRaises(ValueError),
+        ):
             self.request(action="analyze")
 
     def test_invalid_route_and_normalization(self):
