@@ -15,7 +15,7 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <h1>本地游戏续写</h1>
 <section><div class="row"><label>我的游戏 <select id="games"></select></label><button id="rescan">重新扫描</button></div>
 <p><button id="exe" class="primary">添加游戏 EXE</button> <button id="folder">仅导入剧本目录</button></p>
-<small>选择实际显示游戏窗口的程序，不会启动它。登记后自动扫描所在目录，游戏运行时识别窗口对白。目录模式只处理本地可读剧本。</small>
+<small>选择实际显示游戏窗口的程序，不会启动它。登记后自动扫描所在目录，游戏运行时识别窗口对白。两种模式均扫描可读剧本和 XP3 内的文本。目录模式不观察窗口。</small>
 <div id="report"></div></section>
 <section><div class="row"><b id="agent">检查剧情读取 Agent…</b><button id="pause">暂停观察</button></div>
 <progress id="progress" style="width:100%;accent-color:#77364a"></progress>
@@ -383,7 +383,7 @@ async function refresh(change){
  await getNotes();await showPortrait()
  }
  $('pause').hidden=data.live===false
- $('report').textContent=game?'可读场景 '+Object.keys(data.scenes).length+' · 封包 '+(data.packed||0)+' · 跳过 '+(data.skipped||0):''
+ $('report').textContent=game?'可读场景 '+Object.keys(data.scenes).length+' · 封包 '+(data.packed||0)+' · XP3 场景 '+(data.xp3_scenes||0)+(data.xp3_protected?' · 含未支持保护条目的包 '+data.xp3_protected:'')+(data.xp3_failed?' · XP3 读取失败 '+data.xp3_failed:'')+' · 跳过 '+(data.skipped||0):''
  if(data.scenes){
 
  if(JSON.stringify(info.scenes)!==JSON.stringify(data.scenes)){

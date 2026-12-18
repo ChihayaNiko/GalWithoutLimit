@@ -1,6 +1,8 @@
 """Parse readable scripts without executing them or following filesystem links."""
 
 import json
+import zlib
+from . import xp3, senren
 import os
 import re
 from pathlib import Path
@@ -80,11 +82,72 @@ def parse(text, suffix):
         speaker = ""
 
 
+IGNORED = {
+    "license",
+    "readme",
+    "log",
+    "traceback",
+    "changelog",
+    "errors",
+    "config",
+    "settings",
+    "package",
+    "package-lock",
+}
+
+
+def readable(path):
+    return (
+        path.suffix.lower() in FORMATS
+        and path.stem.lower() not in IGNORED
+        and not any(part.startswith(".") or part in SKIP for part in path.parts)
+    )
+
+
 def scan(root):
     if not root.is_dir():
         raise ValueError("目录暂不可用")
     book = {}
-    skipped = packed = total = 0
+    report = dict(skipped=0, packed=0, xp3_scenes=0, xp3_failed=0, xp3_protected=0)
+    total = 0
+
+    def reserve(n):
+        nonlocal total
+        total += n
+        if total > 128_000_000:
+            raise RuntimeError("文本过多，请选择更小的剧本目录")
+
+    def add(key, raw, ext):
+        lines = [r for r in parse(decode_text(raw, None), ext) if len(r[1]) <= 2000]
+        if not lines or key in book:
+            report["skipped"] += 1
+            return False
+        book[key] = lines
+        return True
+
+    def archive(path, key):
+        protected = False
+        try:
+            with path.open("rb") as f:
+                for entry in xp3.entries(f):
+                    try:
+                        member, flags, size, packed, fields = xp3.metadata(entry)
+                        if flags:
+                            protected = True
+                            continue
+                        if not readable(member):
+                            continue
+                        xp3.require(0 < size <= xp3.MAX_FILE)
+                        reserve(size)
+                        raw = xp3.contents(f, size, packed, fields)
+                        if add(key + "!/" + str(member), raw, member.suffix.lower()):
+                            report["xp3_scenes"] += 1
+                    except (ValueError, RecursionError, zlib.error):
+                        report["skipped"] += 1
+        except (OSError, ValueError, zlib.error):
+            report["xp3_failed"] += 1
+        if protected:
+            report["xp3_protected"] += 1
 
     def fail(exc):
         raise exc
@@ -101,44 +164,41 @@ def scan(root):
             for d in dirs
             if d not in SKIP and not d.startswith(".") and safe(Path(folder) / d)
         )
-        for name in sorted(files):
+        chapters = {}
+        order = {name: i for i, name in enumerate(senren.BUILDS, 1)}
+        for name in sorted(files, key=lambda n: (order.get(n.lower(), 0), n)):
             path = Path(folder) / name
             ext = path.suffix.lower()
             if ext in ARCHIVES:
-                packed += 1
-            if (
-                ext not in FORMATS
-                or name.startswith(".")
-                or path.stem.lower()
-                in (
-                    "license",
-                    "readme",
-                    "log",
-                    "traceback",
-                    "changelog",
-                    "errors",
-                    "config",
-                    "settings",
-                    "package",
-                    "package-lock",
-                )
-            ):
+                report["packed"] += 1
+            key = path.relative_to(root)
+            if ext == ".xp3" and not name.startswith(".") and safe(path):
+                if name.lower() in senren.BUILDS:
+                    try:
+                        found = senren.scenarios(path)
+                    except OSError:
+                        report["xp3_failed"] += 1
+                        continue
+                    if found is not None:
+                        chapters.update(found)
+                        continue
+                archive(path, key.as_posix())
+                continue
+            if not readable(key):
                 continue
             try:
-                if not safe(path) or path.stat().st_size > 16_000_000:
-                    skipped += 1
+                if not safe(path) or path.stat().st_size > xp3.MAX_FILE:
+                    report["skipped"] += 1
                     continue
                 raw = path.read_bytes()
-                total += len(raw)
-                if total > 128_000_000:
-                    raise RuntimeError("文本过多，请选择更小的剧本目录")
-                lines = [
-                    r for r in parse(decode_text(raw, None), ext) if len(r[1]) <= 2000
-                ]
-                if lines:
-                    book[path.relative_to(root).as_posix()] = lines
-                else:
-                    skipped += 1
+                reserve(len(raw))
+                add(key.as_posix(), raw, ext)
             except (UnicodeError, json.JSONDecodeError, RecursionError):
-                skipped += 1
-    return book, dict(skipped=skipped, packed=packed)
+                report["skipped"] += 1
+        for chapter, scenes in chapters.items():
+            for number, lines in scenes.items():
+                reserve(sum(len(t.encode("utf8")) for _, t in lines))
+                prefix = (Path(folder) / "scn.xp3").relative_to(root).as_posix()
+                book[f"{prefix}!/{chapter}/{number}"] = lines
+                report["xp3_scenes"] += 1
+    return book, report
