@@ -1,0 +1,38 @@
+{
+  "id": "knowledge-extractor",
+  "version": 1,
+  "required": [
+    "event-extraction",
+    "interaction-extraction",
+    "state-change",
+    "evidence-binding"
+  ],
+  "optional": {
+    "entity-resolution": [
+      "entity.resolve",
+      "source.search"
+    ],
+    "event-linking": [
+      "knowledge.search",
+      "source.read_lines"
+    ],
+    "promise-tracking": [
+      "knowledge.get_promises",
+      "source.read_lines"
+    ],
+    "information-flow": [
+      "knowledge.get_disclosures",
+      "source.search"
+    ],
+    "conflict-investigation": [
+      "knowledge.find_conflicts",
+      "source.read_lines"
+    ]
+  },
+  "temperature": 0.2,
+  "max_model_calls": 3,
+  "max_skills": 2,
+  "max_tools": 3,
+  "max_result_chars": 1200,
+  "max_output_tokens": 1200
+}

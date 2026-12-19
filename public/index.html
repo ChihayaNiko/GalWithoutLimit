@@ -397,8 +397,9 @@ async function refresh(change){
  const k=data.knowledge
  $('knowledge').hidden=!k
  if(k){
- paused=k.paused||k.stage.includes('中断')||k.stage.includes('未安装')||((k.failed||k.profile_failed)&&k.done+k.failed===k.total&&k.profiled+k.profile_failed===k.done)
- $('queue').textContent=k.stage+' · 已完成 '+k.done+' / '+k.total+' 个片段 · 失败 '+k.failed+' · 档案完成 '+k.profiled+' 个片段 · 档案失败 '+k.profile_failed+' · 仅本机处理'
+ const jobs=k.consolidation||{}
+ paused=k.paused||k.stage.includes('中断')||k.stage.includes('未安装')||((k.failed||k.profile_failed||jobs.failed)&&!jobs.pending&&k.done+k.failed===k.total&&k.profiled+k.profile_failed===k.done)
+ $('queue').textContent=k.stage+' · 已完成 '+k.done+' / '+k.total+' 个片段 · 失败 '+k.failed+' · 档案完成 '+k.profiled+' 个片段 · 档案失败 '+k.profile_failed+' · 人物归纳完成 '+(jobs.done||0)+' / 待处理 '+(jobs.pending||0)+' / 失败 '+(jobs.failed||0)+' · 仅本机处理'
  $('extract').textContent=paused?'恢复 / 重试':'暂停分析'
  await getNotes();await showPortrait()
  }

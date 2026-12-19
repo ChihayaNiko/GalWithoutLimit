@@ -1,0 +1,60 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "kind",
+    "people",
+    "summary",
+    "refs",
+    "certainty"
+  ],
+  "properties": {
+    "kind": {
+      "enum": [
+        "事件",
+        "变化",
+        "关系"
+      ]
+    },
+    "people": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60
+    },
+    "refs": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "certainty": {
+      "enum": [
+        "explicit",
+        "observed",
+        "inferred",
+        "uncertain",
+        "conflicting"
+      ]
+    },
+    "tag": {
+      "enum": [
+        "promise",
+        "disclosure",
+        "event"
+      ]
+    },
+    "related": {
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}

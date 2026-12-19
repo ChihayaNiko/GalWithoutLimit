@@ -1,0 +1,67 @@
+{
+  "id": "character-profiler",
+  "version": 1,
+  "required": [
+    "identity-profile",
+    "language-observation",
+    "behavior-observation",
+    "memory-recording",
+    "knowledge-boundary"
+  ],
+  "optional": {
+    "personality-analysis": [
+      "profile.find_counterexamples",
+      "profile.get",
+      "source.read_lines"
+    ],
+    "language-pattern": [
+      "source.get_dialogues",
+      "source.get_interactions",
+      "profile.get_history"
+    ],
+    "relationship-analysis": [
+      "relationship.get_history",
+      "source.get_interactions",
+      "knowledge.get_promises"
+    ],
+    "emotion-analysis": [
+      "source.read_lines",
+      "source.search",
+      "profile.get"
+    ],
+    "character-development": [
+      "profile.get_history",
+      "knowledge.search",
+      "source.get_dialogues"
+    ],
+    "profile-conflict": [
+      "profile.get_history",
+      "profile.find_counterexamples",
+      "source.read_lines"
+    ],
+    "belief-revision": [
+      "cognition.get_history",
+      "knowledge.get_disclosures",
+      "source.read_lines"
+    ]
+  },
+  "temperature": 0.25,
+  "observation": {
+    "max_model_calls": 3,
+    "max_skills": 2,
+    "max_tools": 3,
+    "max_output_tokens": 1500
+  },
+  "consolidation": {
+    "max_model_calls": 4,
+    "max_skills": 3,
+    "max_tools": 5,
+    "max_output_tokens": 1600
+  },
+  "thresholds": {
+    "dialogues": 20,
+    "observations": 8,
+    "behaviors": 3
+  },
+  "max_result_chars": 1400
+}

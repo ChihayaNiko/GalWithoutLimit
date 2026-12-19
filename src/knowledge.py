@@ -6,7 +6,7 @@ import logging
 import sqlite3
 import threading
 from contextlib import closing
-from . import profiles
+from . import profiles, knowledge_agent, profile_agent, profile_jobs
 from .local_qwen import MODEL, WEIGHTS, RUN, ask
 
 VERSION = MODEL + "/notes-v1"
@@ -27,6 +27,7 @@ def windows(lines):
 
 
 def extract(lines, first, start, end):
+    """Standalone legacy extraction for offline labels. Web jobs use knowledge_agent.run."""
     material = "\n".join(
         f"{i} {w[:30]}：{t[:130]}" for i, (w, t) in enumerate(lines, first)
     )
@@ -119,6 +120,13 @@ class Knowledge:
               FOREIGN KEY(scene,start) REFERENCES blocks(scene,start) ON DELETE CASCADE);
             CREATE TABLE IF NOT EXISTS portraits(scene TEXT,start INTEGER,state TEXT,facts TEXT,
               PRIMARY KEY(scene,start), FOREIGN KEY(scene,start) REFERENCES blocks(scene,start) ON DELETE CASCADE);
+            CREATE TABLE IF NOT EXISTS agent1_facts(
+              id INTEGER PRIMARY KEY AUTOINCREMENT,scene TEXT,start INTEGER,body TEXT,confirmed INTEGER,
+              FOREIGN KEY(scene,start) REFERENCES blocks(scene,start) ON DELETE CASCADE);
+            CREATE INDEX IF NOT EXISTS agent1_lookup ON agent1_facts(scene,start);
+            CREATE TABLE IF NOT EXISTS agent1_runs(
+              scene TEXT,start INTEGER,trace TEXT,PRIMARY KEY(scene,start),
+              FOREIGN KEY(scene,start) REFERENCES blocks(scene,start) ON DELETE CASCADE);
             CREATE INDEX IF NOT EXISTS note_lookup ON notes(scene,start);
             CREATE INDEX IF NOT EXISTS queue ON blocks(state,scene,start);
             """)
@@ -128,15 +136,19 @@ class Knowledge:
                 db.execute(
                     "ALTER TABLE portraits ADD COLUMN revision INTEGER DEFAULT 1"
                 )
+            db.executescript(profile_jobs.DDL)
             saved = {
                 (s, a): h
                 for s, a, h in db.execute("SELECT scene,start,digest FROM blocks")
             }
             with db:
                 for key, lines in book.items():
+                    # Later investigations can depend on any earlier scene line.
+                    dirty = False
                     for start, first, end, digest in windows(lines):
-                        if saved.pop((key, start), None) == digest:
+                        if saved.pop((key, start), None) == digest and not dirty:
                             continue
+                        dirty = True
                         db.execute(
                             "INSERT OR REPLACE INTO blocks VALUES(?,?,?,?,?,'pending')",
                             (key, start, first, end, digest),
@@ -157,8 +169,9 @@ class Knowledge:
                         db.execute("DELETE FROM source_lines WHERE scene=?", (key,))
         self.wake.set()
 
-    def step(self, reader=extract):
+    def step(self, reader=None):
         with closing(self.connect()) as db:
+            db.execute("BEGIN")
             row = db.execute(
                 "SELECT scene,start,first,last,digest FROM blocks WHERE state='pending' ORDER BY scene=? DESC,rowid LIMIT 1",
                 (self.priority,),
@@ -170,18 +183,54 @@ class Knowledge:
                 "SELECT speaker,body FROM source_lines WHERE scene=? AND num BETWEEN ? AND ? ORDER BY num",
                 (key, first, end),
             ).fetchall()
+            trace = {"model": MODEL}
+            facts = []
+            # Keep a single read snapshot for MCP. Rescans can still write in WAL mode.
+            dependency = "SELECT start,digest FROM blocks WHERE scene=? AND start<=? ORDER BY start"
+            snapshot = db.execute(dependency, (key, start)).fetchall()
             try:
-                notes = reader(lines, first, start, end)
+                if reader is None:
+                    facts = knowledge_agent.run(
+                        db, key, lines, first, start, end, ask, trace
+                    )
+                    notes = [
+                        f for f in facts if f["certainty"] in ("explicit", "observed")
+                    ]
+                else:
+                    notes = reader(lines, first, start, end)
                 state = "done"
             except ValueError:
                 notes = []
                 state = "failed"
+            db.commit()
             with db:
+                db.execute("BEGIN IMMEDIATE")
+                if snapshot != db.execute(dependency, (key, start)).fetchall():
+                    return True
                 changed = db.execute(
                     "UPDATE blocks SET state=? WHERE scene=? AND start=? AND digest=? AND state='pending'",
                     (state, key, start, digest),
                 ).rowcount
                 if changed:
+                    version = VERSION
+                    if reader is None:
+                        version = MODEL + "/" + trace["revision"]
+                        db.execute(
+                            "INSERT OR REPLACE INTO agent1_runs VALUES(?,?,?)",
+                            (key, start, json.dumps(trace, ensure_ascii=False)),
+                        )
+                        db.executemany(
+                            "INSERT INTO agent1_facts(scene,start,body,confirmed) VALUES(?,?,?,?)",
+                            [
+                                (
+                                    key,
+                                    start,
+                                    json.dumps(f, ensure_ascii=False),
+                                    int(f in notes),
+                                )
+                                for f in facts
+                            ],
+                        )
                     db.executemany(
                         "INSERT INTO notes VALUES(?,?,?,?,?,?,?)",
                         [
@@ -192,14 +241,18 @@ class Knowledge:
                                 json.dumps(n["people"], ensure_ascii=False),
                                 n["summary"],
                                 json.dumps(n["refs"]),
-                                VERSION,
+                                version,
                             )
                             for n in notes
                         ],
                     )
             return True
 
-    def profile_step(self, analyzer=profiles.analyze):
+    def consolidate_step(self):
+        with closing(self.connect()) as db:
+            return profile_jobs.consolidate(db, self.priority)
+
+    def profile_step(self, analyzer=None):
         with closing(self.connect()) as db:
             db.execute("BEGIN")
             row = db.execute(
@@ -236,10 +289,18 @@ class Knowledge:
             prior = db.execute(
                 "SELECT facts FROM portraits WHERE scene=? AND start=?", (key, start)
             ).fetchone()
-            db.commit()
+            before = profile_jobs.snapshot(db, key, start)
+            trace = {"model": MODEL}
+            observations = []
             self.state = "千问建立人物档案中"
             try:
-                facts = analyzer(lines, first, start, end, notes)
+                if analyzer is None:
+                    observations = profile_agent.run(
+                        db, key, first, start, end, notes, trace
+                    )
+                    facts = profile_agent.visible(observations)
+                else:
+                    facts = analyzer(lines, first, start, end, notes)
                 state = "done"
             except ValueError:
                 facts, state = [], "failed"
@@ -252,7 +313,29 @@ class Knowledge:
                         if profiles.FIELDS[f["field"]] == "心理动机"
                         and f not in previous
                     ]
+            db.commit()
             with db:
+                db.execute("BEGIN IMMEDIATE")
+                if before != profile_jobs.snapshot(db, key, start):
+                    return True
+                if db.execute(
+                    "SELECT 1 FROM portraits WHERE scene=? AND start=? AND revision>=?",
+                    (key, start, PORTRAIT_VERSION),
+                ).fetchone():
+                    return True
+                if analyzer is None:
+                    db.execute(
+                        "INSERT OR REPLACE INTO agent2_runs VALUES(?,?,'',?,?,?)",
+                        (
+                            key,
+                            start,
+                            state,
+                            json.dumps(observations, ensure_ascii=False),
+                            json.dumps(trace, ensure_ascii=False),
+                        ),
+                    )
+                    if state == "done":
+                        profile_jobs.enqueue(db, key, start, end, observations)
                 db.execute(
                     """INSERT OR REPLACE INTO portraits(scene,start,state,facts,revision)
                     SELECT scene,start,?,?,? FROM blocks
@@ -267,6 +350,18 @@ class Knowledge:
                     ),
                 )
             return True
+
+    @staticmethod
+    def _history_guard(db):
+        # A partial route may exclude the scene prefix used by a tool or its
+        # transitive dependencies. Old databases have no investigations.
+        if not db.execute(
+            "SELECT 1 FROM sqlite_master WHERE name='agent1_runs'"
+        ).fetchone():
+            return ""
+        return """ AND (?2=1 OR NOT EXISTS (
+            SELECT 1 FROM agent1_runs a WHERE a.scene=blocks.scene AND a.start=blocks.start
+            AND json_extract(a.trace,'$.history')=1)) """
 
     def profile(self, key, n, who, perspective=None, book=None):
         if not self.path.exists() or who in profiles.EXCLUDED:
@@ -300,9 +395,15 @@ class Knowledge:
                 if first is None:
                     continue
                 rows = [dict(field="姓名", text=who, target="", refs=[first])]
+                guard = self._history_guard(db)
+                if lower > 1 and profile_jobs.exists(db):
+                    guard += """ AND NOT EXISTS (SELECT 1 FROM agent2_runs a WHERE a.scene=blocks.scene
+                    AND a.start=blocks.start AND person='' AND json_extract(a.trace,'$.history')=1) """
                 for (raw,) in db.execute(
                     """SELECT facts FROM portraits p JOIN blocks USING(scene,start)
-                        WHERE scene=? AND first>=? AND last<=? ORDER BY start""",
+                        WHERE scene=? AND first>=? AND last<=? """
+                    + guard
+                    + " ORDER BY start",
                     (scene, lower, end),
                 ):
                     # The same rule also repairs earlier cached one-sided agreements.
@@ -313,6 +414,19 @@ class Knowledge:
                         if target == who:
                             continue
                         rows.append(dict(fact, target=target))
+                if lower == 1 and profile_jobs.exists(db):
+                    for fact in profile_jobs.revisions(db, scene, end, resolve, who):
+                        target = resolve(fact["target"])
+                        if (
+                            target != who
+                            and all(i in source for i in fact["refs"])
+                            and not any(
+                                (r["field"], r["target"], r["text"], r["refs"])
+                                == (fact["field"], target, fact["text"], fact["refs"])
+                                for r in rows
+                            )
+                        ):
+                            rows.append(dict(fact, target=target))
                 rows.sort(key=lambda f: f["refs"][-1])
                 partial = profiles.assemble(rows, source)
                 for section, fields in partial.items():
@@ -337,7 +451,9 @@ class Knowledge:
                     return []
             rows = db.execute(
                 """SELECT kind,people,summary,refs FROM notes JOIN blocks USING(scene,start)
-            WHERE scene=? AND first>=? AND last<=? ORDER BY start DESC,notes.rowid DESC LIMIT ?""",
+            WHERE scene=? AND first>=? AND last<=? """
+                + self._history_guard(db)
+                + " ORDER BY start DESC,notes.rowid DESC LIMIT ?",
                 (key, lower, n, limit),
             )
             result = []
@@ -365,8 +481,15 @@ class Knowledge:
     def status(self):
         counts = {}
         portraits = {}
+        tasks = {}
         if self.path.exists():
             with closing(self.connect()) as db:
+                if profile_jobs.exists(db):
+                    tasks = dict(
+                        db.execute(
+                            "SELECT state,count(*) FROM agent2_tasks GROUP BY state"
+                        )
+                    )
                 counts = dict(
                     db.execute("SELECT state,count(*) FROM blocks GROUP BY state")
                 )
@@ -380,6 +503,7 @@ class Knowledge:
                         )
                     )
         return dict(
+            consolidation=tasks,
             profiled=portraits.get("done", 0),
             profile_failed=portraits.get("failed", 0),
             stage="已暂停" if self.flag.exists() else self.state,
@@ -394,6 +518,10 @@ class Knowledge:
             self.flag.unlink(missing_ok=True)
             if self.path.exists():
                 with closing(self.connect()) as db, db:
+                    if profile_jobs.exists(db):
+                        db.execute(
+                            "UPDATE agent2_tasks SET state='pending' WHERE state='failed'"
+                        )
                     db.execute("UPDATE blocks SET state='pending' WHERE state='failed'")
                     if "revision" in {
                         r[1] for r in db.execute("PRAGMA table_info(portraits)")
@@ -417,7 +545,9 @@ class Knowledge:
             try:
                 while not self.flag.exists() and not self.stop_event.is_set():
                     self.state = "千问分析中"
-                    if not self.profile_step() and not self.step():
+                    if self.consolidate_step():
+                        self.state = "千问归纳人物档案"
+                    elif not self.profile_step() and not self.step():
                         self.state = "队列已处理"
                         break
                     self.stop_event.wait(0.6)

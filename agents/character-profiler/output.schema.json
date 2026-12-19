@@ -1,0 +1,71 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "field",
+    "text",
+    "refs"
+  ],
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "field": {
+      "type": "string"
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60
+    },
+    "refs": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "minItems": 1,
+      "maxItems": 10,
+      "uniqueItems": true
+    },
+    "target": {
+      "type": "string"
+    },
+    "topic": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60
+    },
+    "status": {
+      "enum": [
+        "observed",
+        "candidate",
+        "disputed",
+        "supported"
+      ]
+    },
+    "belief": {
+      "enum": [
+        "known",
+        "heard",
+        "witnessed",
+        "believed",
+        "suspected",
+        "misunderstood",
+        "explicitly_unknown",
+        "unconfirmed"
+      ]
+    },
+    "counter_refs": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "uniqueItems": true,
+      "maxItems": 6
+    }
+  }
+}
