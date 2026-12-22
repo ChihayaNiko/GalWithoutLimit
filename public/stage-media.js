@@ -46,7 +46,7 @@ export function localStage(call, render, status) {
      return
     }
     active.plan=plan
-    status.textContent=plan.assets.length?'本地匹配 '+plan.assets.length+' 项'+(plan.fallback.length?' · 近似匹配 '+plan.fallback.length+' 项':''):'未匹配到已读范围内的素材，使用默认演出。'
+    status.textContent=plan.assets.length?'本地匹配 '+plan.assets.length+' 项'+(plan.restored?.length?' · GWL 恢复 '+plan.restored.length+' 项':'')+(plan.fallback.length?' · 近似匹配 '+plan.fallback.length+' 项':''):'未匹配到已读范围内的素材，使用默认演出。'
     render()
    }).catch(()=>{
     if(token===generation)status.textContent='本地素材暂不可用，使用默认演出。'

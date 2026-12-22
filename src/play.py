@@ -139,7 +139,7 @@ def handle(data, book, knowledge, folder, index, api_key, game=None):
         if action == "gwl-export" and not session and "world" in data:
             from .gwl import rescue
 
-            return rescue(data, folder, book)
+            return rescue(data, folder, book, game)
         if session:
             w = session.world
             mode = "side"
@@ -151,7 +151,7 @@ def handle(data, book, knowledge, folder, index, api_key, game=None):
         if action == "gwl-export":
             from .gwl import export
 
-            return export(data, w, mode, session.rev if session else len(w.turns))
+            return export(data, w, mode, session.rev if session else len(w.turns), game)
         if w.turns and w.turns[-1].get("end") and (not session or session.rev):
             raise ValueError("本段故事已结束，可另开插曲或从历史分支。")
         turn = generate(w, knowledge, mode, data, DeepSeek(api_key))

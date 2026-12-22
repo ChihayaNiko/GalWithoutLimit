@@ -219,7 +219,7 @@ export function theatre(call,afterClose){
   const summary=$('gwlSummary').value.trim()
   pending=true;paint()
   try{
-   const {file}=await call({...ref,action:'gwl-export',kind,title,summary,cursor:at,compression:'gzip'})
+   const {file}=await call({...ref,action:'gwl-export',includeMedia:$('saveMedia').checked,kind,title,summary,cursor:at,compression:'gzip'})
    const bytes=Uint8Array.from(atob(file),c=>c.charCodeAt(0))
    const url=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}))
    const a=document.createElement('a')

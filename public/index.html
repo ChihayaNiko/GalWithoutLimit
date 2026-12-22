@@ -60,8 +60,8 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <div data-panel="info" hidden><section><div class="row"><div id="report"></div><button id="rescan">重新扫描</button></div></section></div>
 <div data-panel="gwl" hidden><section id="gwlBox">
 <div class="row"><h2>随身剧情 · GWL</h2><button id="gwlOpen">打开 .gwl 文件</button></div>
-<div class="row"><button id="gwlKnowledge">导出游戏资料包</button></div>
-<small>没有本地千问？先选择并扫描对应游戏，再打开他人导出的 .gwl 资料包。查看笔记和人物档案无需模型，生成新剧情仍需 DeepSeek。资料包可能含剧透。</small>
+<div class="row"><button id="gwlKnowledge">导出游戏资料包</button><label><input type="checkbox" id="knowledgeMedia" checked> 包含本机素材映射</label></div>
+<small>没有本地千问？先选择并扫描对应游戏，再打开他人导出的 .gwl 资料包。查看笔记和人物档案无需模型，生成新剧情仍需 DeepSeek。资料包可能含剧透。扫描过游戏素材后也可单独导出映射，不附带图片和音频。</small>
 <input hidden id="gwlFile" type="file" accept=".gwl">
 <small>支持 GZIP 压缩和旧版未压缩文件。私人存档需先选对应游戏才能续玩。文件仅在本机读取。</small>
 <div class="row"><label>后日谈存档 <select id="rescueWorld"></select></label><button id="gwlRescue">只读救援并导出</button></div>
@@ -111,7 +111,7 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <details id="gwlExport" hidden><summary>导出 .gwl · GZIP 压缩 · 不含素材</summary>
 <label>剧情标题 <input type="text" id="gwlTitle" maxlength="80" placeholder="给这段剧情起个名字"></label>
 <p><label>分享简介（选填）<input type="text" id="gwlSummary" maxlength="500"></label></p>
-<div class="row"><button type="button" id="gwlSave">私人存档 · 换设备续玩</button><button type="button" id="gwlStory">分享剧情 · 只读</button></div>
+<div class="row"><label><input type="checkbox" id="saveMedia" checked> 私人存档携带自动匹配指纹和音效提示</label><button type="button" id="gwlSave">私人存档 · 换设备续玩</button><button type="button" id="gwlStory">分享剧情 · 只读</button></div>
 <small>私人版为明文，含个人输入、记忆和已读路线，请勿公开。分享版包含场景名、角色名与全部已生成对白，请检查隐私与授权。</small>
 </details>
 <details><summary>本地演出素材 · 可选</summary>
@@ -950,13 +950,13 @@ function resetGwl(){
 $('gwlKnowledge').onclick=()=>run('整理游戏资料…',async()=>{
  resetGwl()
  try{
-  const {file,count}=await call({action:'gwl-knowledge-export'})
+  const {file,count,mediaCount}=await call({action:'gwl-knowledge-export',includeMedia:$('knowledgeMedia').checked})
   const bytes=Uint8Array.from(atob(file),c=>c.charCodeAt(0))
   const url=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}))
   const a=document.createElement('a')
   a.href=url;a.download='knowledge-'+count+'.gwl'
   a.click();setTimeout(()=>URL.revokeObjectURL(url),10000)
-  $('gwlMessage').textContent='已导出 '+count+' 个已分析片段。资料可能含剧透，分享前请核对授权。'
+  $('gwlMessage').textContent='已导出 '+count+' 个已分析片段、'+mediaCount+' 条素材映射。资料可能含剧透，分享前请核对授权。'
  }catch(e){$('gwlMessage').textContent=e.message}
 })
 $('gwlRescue').onclick=()=>run('只读核对存档…',async()=>{
@@ -987,7 +987,7 @@ $('gwlFile').onchange=()=>run('检查 GWL…',async()=>{
   imported={payload,result,game}
   $('gwlWatch').hidden=result.kind==='knowledge'
   if(result.kind==='knowledge'){
-   $('gwlInfo').textContent='游戏资料包 · '+result.count+' 个片段，'+result.notes+' 条笔记，'+result.profiles+' 个片段已完成人物分析。仅补充本机缺少的资料。'
+   $('gwlInfo').textContent='游戏资料包 · '+result.count+' 个片段，'+result.notes+' 条笔记，'+result.profiles+' 个片段已完成人物分析，'+result.mediaCount+' 条素材映射。仅补充本机缺少的资料。'
    $('gwlResume').hidden=false
    $('gwlResume').textContent='导入游戏资料'
    $('gwlReview').hidden=false
@@ -995,6 +995,7 @@ $('gwlFile').onchange=()=>run('检查 GWL…',async()=>{
   }
   const action=result.mode==='side'?'恢复临时插曲':'另存为新世界线'
   $('gwlInfo').textContent=result.title+' · '+(result.kind==='story'?'分享剧情':'私人存档')+' · 第 '+(result.cursor+1)+' 句。'+(result.reason||result.summary||'')
+  if(result.mediaCount||result.effectCount)$('gwlInfo').textContent+=' 含 '+result.mediaCount+' 个素材指纹、'+result.effectCount+' 条音效提示。续玩时按本机索引匹配。'
   $('gwlResume').hidden=!result.compatible
   $('gwlResume').textContent=action
   $('gwlReview').hidden=false
@@ -1009,9 +1010,9 @@ $('gwlResume').onclick=()=>run('正在导入 GWL…',async()=>{
  if(!imported||game!==imported.game){resetGwl();throw Error('游戏已切换，请重新打开 GWL。')}
  if(imported.result.kind==='knowledge'){
   if(!confirm('请仅导入可信来源的资料。资料将写入当前游戏的本机数据库，生成新剧情时相关内容可能提交给云端模型。'))return
-  const {added}=await call({action:'gwl-import',file:imported.payload})
+  const {added,mediaAdded}=await call({action:'gwl-import',file:imported.payload})
   resetGwl()
-  $('gwlMessage').textContent='已补充 '+added+' 个片段，保留已有资料。无需运行千问。'
+  $('gwlMessage').textContent='已补充 '+added+' 个片段、'+mediaAdded+' 条素材映射。保留本机标注。'+(mediaAdded?'请确认已在素材管理中扫描本机游戏。':'')
   await refresh()
   return
  }

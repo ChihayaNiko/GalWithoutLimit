@@ -3,7 +3,7 @@
 import asyncio
 import json
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import media_rules as rules
@@ -38,6 +38,7 @@ class Scope:
     speaker: str
     text: str
     status: str
+    hashes: dict = field(default_factory=dict)
 
 
 def scope(game, scene, line, lower=1):
@@ -82,26 +83,34 @@ def scope(game, scene, line, lower=1):
         ):
             result.status = "rescan"
             return result
+        from .gwl_media import annotations
+
+        imported = annotations(game, scene, lines, lower, line)
         result.status = "ready"
         rows = db.execute(
-            """SELECT a.id,a.kind,a.source,a.stamp,a.labels,a.tags,a.meta,l.line,l.speaker
+            """SELECT a.id,a.kind,a.source,a.stamp,a.labels,a.tags,a.meta,l.line,l.speaker,a.hash,
+        EXISTS(SELECT 1 FROM bindings b WHERE b.id=a.id AND b.hash=a.hash)
         FROM links l JOIN assets a ON a.id=l.id AND a.kind=l.kind
         WHERE l.scene=? AND l.line BETWEEN ? AND ? ORDER BY l.line DESC,a.id""",
             (scene, lower, line),
         )
-        for ident, kind, source, version, labels, tags, meta, n, who in rows:
+        for ident, kind, source, version, labels, tags, meta, n, who, h, manual in rows:
             if kind in ("voice", "cg") and (n != line or who != result.speaker):
                 continue
             if not fresh(source, version):
                 result.status = "rescan"
                 continue
+            result.hashes[ident] = h
             if n == line:
                 result.current.add(ident)
             if ident not in result.items:
+                effective = json.loads(labels)
+                if not manual:
+                    effective.update(imported.get((n, kind, h), {}))
                 result.items[ident] = {
                     "id": ident,
                     "kind": kind,
-                    "labels": json.loads(labels),
+                    "labels": effective,
                     "tags": json.loads(tags),
                     "meta": json.loads(meta),
                 }

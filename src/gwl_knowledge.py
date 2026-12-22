@@ -6,7 +6,7 @@ import hashlib
 import json
 from contextlib import closing
 
-from . import profiles
+from . import gwl_media, profiles
 from .gwl import LIMIT, check, file_content, maximum, shape, text, unique
 from .knowledge import KINDS, PORTRAIT_VERSION, windows
 from .worldlines import dump
@@ -46,7 +46,7 @@ def facts(raw, revision=False):
     ]
 
 
-def export(db, book):
+def export(db, book, game=None):
     blocks, hashes = [], {}
     for scene, start in db.execute(
         "SELECT scene,start FROM blocks WHERE state='done' ORDER BY scene,start"
@@ -108,30 +108,45 @@ def export(db, book):
                 "revisions": revisions,
             }
         )
-    check(blocks, "还没有完成分析的片段，请先在装有千问的设备上分析游戏。")
+    media = gwl_media.collect(game, book, db)
+    check(blocks or media, "还没有可导出的资料，请先扫描游戏素材或完成剧情分析。")
+    for scene in {m["scene"] for m in media}:
+        hashes[scene] = fingerprint(book[scene])
     verify_source(db, book, hashes)
     obj = {"kind": "knowledge", "version": 1, "scenes": hashes, "blocks": blocks}
+    if media:
+        obj.update(version=2, media=media)
     validate(obj, book)
     raw = dump(obj).encode()
     maximum("资料包解压字节数", len(raw), EXPANDED)
     blob = MAGIC + gzip.compress(raw, mtime=0)
     maximum("资料包字节数", len(blob), LIMIT)
-    return {"file": base64.b64encode(blob).decode(), "count": len(blocks)}
+    return {
+        "file": base64.b64encode(blob).decode(),
+        "count": len(blocks),
+        "mediaCount": len(media),
+    }
 
 
 def validate(obj, book):
-    shape(obj, "kind version scenes blocks")
+    check(isinstance(obj, dict))
+    extended = obj.get("version") == 2
+    shape(obj, "kind version scenes blocks" + (" media" if extended else ""))
     check(
         obj["kind"] == "knowledge"
         and type(obj["version"]) is int
-        and obj["version"] == 1
+        and obj["version"] in (1, 2)
     )
     hashes, blocks = obj["scenes"], obj["blocks"]
-    check(isinstance(hashes, dict) and isinstance(blocks, list) and blocks)
+    check(
+        isinstance(hashes, dict) and isinstance(blocks, list) and (blocks or extended)
+    )
     ranges = {}
     for scene in hashes:
         check(scene in book, "请先选择与资料包对应的原作。")
         ranges[scene] = {s: (lo, end) for s, lo, end, _ in windows(book[scene])}
+    if extended:
+        gwl_media.validate_library(obj["media"], hashes, book)
     seen = set()
     for b in blocks:
         shape(b, "scene start history notes portrait revisions")
@@ -186,7 +201,9 @@ def validate(obj, book):
                         text(f["topic"], 128)
                     if field == "revisions":
                         check(f["status"] in ("observed", "supported", "disputed"))
-    check({s for s, _ in seen} == set(hashes))
+    check(
+        {s for s, _ in seen} | {r["scene"] for r in obj.get("media", [])} == set(hashes)
+    )
 
 
 def apply(db, blocks):
@@ -249,17 +266,21 @@ def apply(db, blocks):
     return added
 
 
-def handle(data, book, knowledge):
+def handle(data, book, knowledge, game=None):
     check(knowledge.path.exists(), "请先选择对应游戏，等待本机剧本扫描完成。")
     action = data["action"]
     with closing(knowledge.connect()) as db, db:
         if action == "gwl-knowledge-export":
             db.execute("BEGIN")
-            return export(db, book)
+            return export(
+                db, book, game if data.get("includeMedia", True) is True else None
+            )
         raw = file_content(data, magic=MAGIC, expanded=EXPANDED)
         try:
             obj = json.loads(raw, object_pairs_hook=unique)
-            dump(obj).encode("utf-8")  # Reject unpaired escaped surrogates before SQLite.
+            dump(obj).encode(
+                "utf-8"
+            )  # Reject unpaired escaped surrogates before SQLite.
             validate(obj, book)
         except (RecursionError, UnicodeError) as exc:
             raise ValueError("资料包内容无效。") from exc
@@ -269,10 +290,14 @@ def handle(data, book, knowledge):
         result = {
             "kind": "knowledge",
             "compatible": True,
+            "mediaCount": len(obj.get("media", [])),
             "count": len(blocks),
             "notes": sum(len(b["notes"]) for b in blocks),
             "profiles": sum(b["portrait"] is not None for b in blocks),
         }
         if action == "gwl-import":
             result["added"] = apply(db, blocks)
+            result["mediaAdded"] = gwl_media.store(
+                db, obj.get("media", []), obj["scenes"]
+            )
         return result

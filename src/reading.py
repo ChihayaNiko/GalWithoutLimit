@@ -161,7 +161,7 @@ def handle(data, api_key=""):
         if action == "gwl-knowledge-export" or (
             isinstance(payload, str) and payload.startswith(gwl_knowledge.PREFIX)
         ):
-            return gwl_knowledge.handle(data, book, knowledge)
+            return gwl_knowledge.handle(data, book, knowledge, game)
     if action in (
         "play-start",
         "play-turn",

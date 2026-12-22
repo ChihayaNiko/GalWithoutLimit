@@ -1,4 +1,4 @@
-"""GWL v1 portable story and private save codec. Never execute package content."""
+"""GWL v1 stories and v1/v2 private saves. Never execute package content."""
 
 import base64
 import binascii
@@ -102,12 +102,13 @@ def read(content):
         size = len(content.encode())
         maximum("文件字节数", size, LIMIT)
         obj = json.loads(content, object_pairs_hook=unique)
-        shape(obj, "format version kind title mode source turns cursor")
+        extended = isinstance(obj, dict) and obj.get("version") == 2
+        shape(obj, "format version kind title mode source turns cursor" + (" media" if extended else ""))
         check(
             obj["format"] == "gwl"
             and type(obj["version"]) is int
-            and obj["version"] == 1,
-            "仅支持 GWL v1。",
+            and (obj["version"] == 1 or (extended and obj["kind"] == "save")),
+            "仅支持 GWL v1 和含素材映射的 v2 私人存档。",
         )
         check(obj["kind"] in ("story", "save") and obj["mode"] in ("side", "after"))
         public = obj["kind"] == "story"
@@ -150,6 +151,9 @@ def read(content):
         else:
             turns = unpack(raw, obj["mode"])
             route(obj["source"])
+            if extended:
+                from . import gwl_media
+                gwl_media.unpack(obj["media"], turns)
         check(type(obj["cursor"]) is int and obj["cursor"] >= 0, "GWL 游标须为非负整数。")
         maximum("游标", obj["cursor"], sum(len(t["lines"]) for t in turns) - 1)
         return obj, turns
@@ -265,7 +269,7 @@ def route(source):
 def portable(turn):
     check(all(k in turn for k in FIELDS), "当前存档含旧版编辑器回合，暂不能无损迁移。")
     result = {k: turn[k] for k in FIELDS}
-    # Local sound directions are outside the frozen GWL v1 wire format.
+    # Keep the frozen v1 turn schema. v2 stores sound cues separately.
     stage = result["presentation"]
     if isinstance(stage, dict) and isinstance(stage.get("cues"), list):
         result["presentation"] = dict(stage, cues=[
@@ -288,7 +292,7 @@ def portable_range(node, visit, span, original_digest):
     )
 
 
-def export(data, w, mode, count):
+def export(data, w, mode, count, game=None):
     check(count > 0, "请先完成一轮剧情。")
     turns = w.turns[-count:]
     source = None
@@ -303,10 +307,10 @@ def export(data, w, mode, count):
             aliases={a: b for a, b in w.view.names.items() if a != b},
             history=[portable(t) for t in w.turns[:-count]],
         )
-    return encode(data, mode, turns, source)
+    return encode(data, mode, turns, source, game, w)
 
 
-def encode(data, mode, turns, source):
+def encode(data, mode, turns, source, game=None, w=None):
     kind = data.get("kind")
     check(kind in ("story", "save"))
     title = data.get("title")
@@ -335,6 +339,11 @@ def encode(data, mode, turns, source):
     )
     maximum("分享版句数" if kind == "story" else "私人版回合数",
             len(raw), POLICY["limits"]["turns"])
+    if kind == "save" and data.get("includeMedia", True) is True:
+        from . import gwl_media
+        mappings = gwl_media.pack(turns, game, w)
+        if mappings:
+            obj.update(version=2, media=mappings)
     content = dump(obj)
     read(content)
     if data.get("compression") == "gzip":
@@ -380,6 +389,8 @@ def restore(data, book, folder):
     obj, turns = read(file_content(data))
     result = {k: obj[k] for k in ("mode", "kind", "title", "cursor")}
     result.update(turns=turns, compatible=False, actors=turns[-1].get("actors", []))
+    result["mediaCount"] = sum(len(m["hashes"]) for m in obj.get("media", []))
+    result["effectCount"] = sum(len(m["effects"]) for m in obj.get("media", []))
     preview = data["action"] == "gwl-preview"
     if obj["kind"] == "story":
         result["summary"] = obj["source"]["summary"]
@@ -408,7 +419,7 @@ def restore(data, book, folder):
     return result, None
 
 
-def rescue(data, folder, book=None):
+def rescue(data, folder, book=None, game=None):
     """Read one committed ending without constructing a playable World."""
     world, revision = data.get("world"), data.get("revision")
     check(isinstance(world, str) and world and type(revision) is int, "请指定存档和版本。")
@@ -428,7 +439,7 @@ def rescue(data, folder, book=None):
                 check(seq == len(items) + 1, "存档日志序号不连续。")
                 items.append(json.loads(raw, object_pairs_hook=unique))
             check(len(items) == revision, "存档日志与版本不一致。")
-        return recover_ending(data, graph, items, book)
+        return recover_ending(data, graph, items, book, game)
     except sqlite3.Error as exc:
         raise ValueError("无法只读访问世界线数据库。") from exc
     except (KeyError, TypeError, IndexError, AttributeError, json.JSONDecodeError,
@@ -436,7 +447,7 @@ def rescue(data, folder, book=None):
         raise ValueError("存档日志或剧情图损坏，无法安全救援。") from exc
 
 
-def recover_ending(data, graph, items, book):
+def recover_ending(data, graph, items, book, game=None):
     ending = graph.get("epilogue")
     check(ending, "请选择已生成剧情的后日谈存档。")
     # Ending creation records one full visit per node on a linear path.
@@ -474,11 +485,13 @@ def recover_ending(data, graph, items, book):
     if data["action"] == "gwl-rescue":
         return dict(mode="after", title=ending["title"], turns=turns, cursor=0,
                     compatible=False, readonly=True, actors=turns[-1]["actors"])
+    w = None
     aliases = graph.get("aliases", {})
     # Preserve v1's visible-name mapping on matching installations. Never
     # project a different script or replace the original range digests.
     if ranges and book and all(digest(book, r) == r["digest"] for r in ranges):
-        view = World.preview(book, graph, items).view
+        w = World.preview(book, graph, items)
+        view = w.view
         aliases = {a: b for a, b in view.names.items() if a != b}
     source = dict(ranges=ranges, aliases=aliases, history=[])
-    return encode(data, "after", turns, source)
+    return encode(data, "after", [item["turn"] for item in items[start:]], source, game, w)
