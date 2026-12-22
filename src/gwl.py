@@ -2,11 +2,13 @@
 
 import json
 import re
+import sqlite3
 import unicodedata
+from contextlib import closing
+from functools import lru_cache
+from pathlib import Path
 
 from .evolution import event, replay
-from pathlib import Path
-from functools import lru_cache
 from .worldlines import World, digest, dump, validate
 
 ROOT = Path(__file__).resolve().parents[1] / "agents" / "package-manager"
@@ -41,8 +43,14 @@ def unique(pairs):
     return result
 
 
-def text(s, limit, public=False):
-    check(isinstance(s, str) and 0 < len(s) <= limit and s.strip())
+def maximum(label, actual, limit):
+    if actual > limit:
+        raise ValueError(f"GWL {label}超限，实际 {actual}，上限 {limit}。")
+
+
+def text(s, limit, public=False, label="文本"):
+    check(isinstance(s, str) and s.strip())
+    maximum(label + "字符数", len(s), limit)
     if public:
         check(
             not any(unicodedata.category(c).startswith("C") for c in s)
@@ -55,10 +63,9 @@ def text(s, limit, public=False):
 
 def read(content):
     try:
-        check(
-            isinstance(content, str) and len(content.encode()) <= LIMIT,
-            "GWL 文件超过 4 MiB。",
-        )
+        check(isinstance(content, str))
+        size = len(content.encode())
+        maximum("文件字节数", size, LIMIT)
         obj = json.loads(content, object_pairs_hook=unique)
         shape(obj, "format version kind title mode source turns cursor")
         check(
@@ -69,7 +76,9 @@ def read(content):
         )
         check(obj["kind"] in ("story", "save") and obj["mode"] in ("side", "after"))
         public = obj["kind"] == "story"
-        text(obj["title"], 80, public)
+        if public:
+            maximum("分享版文件字节数", size, POLICY["limits"]["story"])
+        text(obj["title"], 80, public, "标题")
         # Check decoded text too, including escaped JSON strings.
         decoded = dump(obj)
         decoded.encode()
@@ -80,18 +89,16 @@ def read(content):
             "文件不能包含嵌入素材或脚本地址。",
         )
         raw = obj["turns"]
-        check(isinstance(raw, list) and 1 <= len(raw) <= POLICY["limits"]["turns"])
+        check(isinstance(raw, list) and raw)
+        maximum("分享版句数" if public else "私人版回合数", len(raw), POLICY["limits"]["turns"])
         if public:
-            check(
-                len(content.encode()) <= POLICY["limits"]["story"], "分享版最多 1 MiB。"
-            )
             shape(obj["source"], "scene summary")
-            text(obj["source"]["scene"], 160, True)
-            text(obj["source"]["summary"], 500, True)
+            text(obj["source"]["scene"], 160, True, "场景")
+            text(obj["source"]["summary"], 500, True, "简介")
             for line in raw:
                 shape(line, "speaker text")
-                text(line["speaker"], 40, True)
-                text(line["text"], 2000, True)
+                text(line["speaker"], 40, True, "说话人")
+                text(line["text"], 2000, True, "对白")
             cues = [
                 dict(line=i, expression="", pause=0) for i in range(1, len(raw) + 1)
             ]
@@ -108,10 +115,8 @@ def read(content):
         else:
             turns = unpack(raw, obj["mode"])
             route(obj["source"])
-        check(
-            type(obj["cursor"]) is int
-            and 0 <= obj["cursor"] < sum(len(t["lines"]) for t in turns)
-        )
+        check(type(obj["cursor"]) is int and obj["cursor"] >= 0, "GWL 游标须为非负整数。")
+        maximum("游标", obj["cursor"], sum(len(t["lines"]) for t in turns) - 1)
         return obj, turns
     except (
         KeyError,
@@ -131,18 +136,27 @@ def unpack(raw, mode):
         shape(t, " ".join(FIELDS))
         check(t["mode"] == mode and (i == len(raw) - 1 or not t["end"]))
         actors = t["actors"]
-        check(isinstance(actors, list) and 1 <= len(actors) <= 3)
+        check(isinstance(actors, list) and actors)
+        maximum("每回合人物数", len(actors), 3)
         for name in actors:
-            text(name, 100)
+            text(name, 100, label="人物名")
         check(len(set(actors)) == len(actors))
-        text(t["wish"], 500)
-        text(t["plans"], 4000)
+        text(t["wish"], 500, False, "玩家输入")
+        text(t["plans"], 4000, False, "人物意向")
         for role, obj in (
             ("scene-writer", {k: t[k] for k in ("lines", "choices", "end")}),
             ("presentation-director", t["presentation"]),
             ("narrative-director", t["plan"]),
         ):
-            check(validators()[role].is_valid(obj), "回合内容或演出指令不符合 GWL v1。")
+            for error in validators()[role].iter_errors(obj):
+                if error.validator in ("maxLength", "maxItems", "maximum"):
+                    path = ".".join(map(str, error.path))
+                    value = error.instance
+                    unit = {"maxLength": "字符数", "maxItems": "项数", "maximum": "值"}
+                    maximum(f"第 {i+1} 回合 {role}.{path} {unit[error.validator]}",
+                            value if error.validator == "maximum" else len(value),
+                            error.validator_value)
+                raise ValueError("回合内容或演出指令不符合 GWL v1。")
         check(all(row["speaker"] in actors + ["旁白"] for row in t["lines"]))
         check(
             len(set(t["choices"])) == len(t["choices"])
@@ -157,8 +171,16 @@ def unpack(raw, mode):
             )
         )
         paragraphs = [x["speaker"] + "：" + x["text"] for x in t["lines"]]
-        check(isinstance(t["events"], list) and len(t["events"]) <= 20)
+        check(isinstance(t["events"], list))
+        maximum("每回合事件数", len(t["events"]), 20)
         for e in t["events"]:
+            check(isinstance(e, dict))
+            for key, limit in (("name", 100), ("target", 100), ("text", 120),
+                               ("quote", 160), ("topic", 40)):
+                if isinstance(e.get(key), str):
+                    maximum(f"人物事件 {key} 字符数", len(e[key].strip()), limit)
+            if type(e.get("delta")) is int:
+                maximum("关系变化绝对值", abs(e["delta"]), 10)
             canonical = event(e, actors, paragraphs)
             if "confirmation" in e:
                 at = canonical["ref"]
@@ -176,20 +198,17 @@ def unpack(raw, mode):
 def route(source):
     shape(source, "ranges aliases history")
     ranges, aliases = source["ranges"], source["aliases"]
-    check(
-        isinstance(ranges, list)
-        and 1 <= len(ranges) <= 512
-        and isinstance(aliases, dict)
-        and len(aliases) <= 2000
-    )
+    check(isinstance(ranges, list) and ranges and isinstance(aliases, dict))
+    maximum("已读区间数", len(ranges), 512)
+    maximum("别名数", len(aliases), 2000)
     for a, b in aliases.items():
-        text(a, 100)
-        text(b, 100)
+        text(a, 100, label="别名")
+        text(b, 100, label="本名")
     total = 0
     for r in ranges:
         shape(r, "scene first last digest facts label")
-        text(r["scene"], 512)
-        text(r["label"], 160)
+        text(r["scene"], 512, False, "场景")
+        text(r["label"], 160, False, "路线标签")
         check(re.fullmatch("[0-9a-f]{64}", r["digest"]))
         check(
             type(r["first"]) is int
@@ -197,11 +216,13 @@ def route(source):
             and 1 <= r["first"] <= r["last"]
         )
         total += r["last"] - r["first"] + 1
-        check(total <= 1000000 and isinstance(r["facts"], list))
+        check(isinstance(r["facts"], list))
         for f in r["facts"]:
             shape(f, "line text known pair" if "pair" in f else "line text known")
+    maximum("已读行数", total, 1000000)
     h = source["history"]
-    check(isinstance(h, list) and len(h) <= 2000)
+    check(isinstance(h, list))
+    maximum("继承回合数", len(h), 2000)
     if h:
         unpack(h, "after")
 
@@ -211,9 +232,38 @@ def portable(turn):
     return {k: turn[k] for k in FIELDS}
 
 
+def portable_range(node, visit, span, original_digest):
+    return dict(
+        span,
+        digest=original_digest,
+        label=visit.get("label", "起点"),
+        facts=[
+            {k: f[k] for k in ("line", "text", "known", "pair") if k in f}
+            for f in node["facts"]
+            if span["first"] <= f["line"] <= span["last"]
+        ],
+    )
+
+
 def export(data, w, mode, count):
     check(count > 0, "请先完成一轮剧情。")
     turns = w.turns[-count:]
+    source = None
+    if data.get("kind") == "save":
+        ranges = []
+        for (scene, first, last), visit in zip(w.ranges, w.visits):
+            r = dict(scene=scene, first=first, last=last)
+            node = w.nodes[visit["node"]]
+            ranges.append(portable_range(node, visit, r, digest(w.book, r)))
+        source = dict(
+            ranges=ranges,
+            aliases={a: b for a, b in w.view.names.items() if a != b},
+            history=[portable(t) for t in w.turns[:-count]],
+        )
+    return encode(data, mode, turns, source)
+
+
+def encode(data, mode, turns, source):
     kind = data.get("kind")
     check(kind in ("story", "save"))
     title = data.get("title")
@@ -229,27 +279,6 @@ def export(data, w, mode, count):
             for line in t["lines"]
         ]
     else:
-        ranges = []
-        for (scene, first, last), visit in zip(w.ranges, w.visits):
-            r = dict(scene=scene, first=first, last=last)
-            facts = w.nodes[visit["node"]]["facts"]
-            ranges.append(
-                dict(
-                    r,
-                    digest=digest(w.book, r),
-                    label=visit.get("label", "起点"),
-                    facts=[
-                        {k: f[k] for k in ("line", "text", "known", "pair") if k in f}
-                        for f in facts
-                        if first <= f["line"] <= last
-                    ],
-                )
-            )
-        source = dict(
-            ranges=ranges,
-            aliases={a: b for a, b in w.view.names.items() if a != b},
-            history=[portable(t) for t in w.turns[:-count]],
-        )
         raw = [portable(t) for t in turns]
     obj = dict(
         format="gwl",
@@ -261,6 +290,8 @@ def export(data, w, mode, count):
         turns=raw,
         cursor=0 if kind == "story" else data.get("cursor"),
     )
+    maximum("分享版句数" if kind == "story" else "私人版回合数",
+            len(raw), POLICY["limits"]["turns"])
     content = dump(obj)
     read(content)
     return dict(content=content)
@@ -326,3 +357,79 @@ def restore(data, book, folder):
     ending = dict(title=obj["title"], tail="", points=[])
     result["ref"] = store.manage(request, ending=ending, imported_turns=turns)
     return result, None
+
+
+def rescue(data, folder, book=None):
+    """Read one committed ending without constructing a playable World."""
+    world, revision = data.get("world"), data.get("revision")
+    check(isinstance(world, str) and world and type(revision) is int, "请指定存档和版本。")
+    uri = (folder / "worldlines.sqlite3").resolve().as_uri() + "?mode=ro"
+    try:
+        with closing(sqlite3.connect(uri, uri=True)) as db:
+            db.execute("BEGIN")
+            row = db.execute(
+                "SELECT graph,revision FROM worlds WHERE id=?", (world,)
+            ).fetchone()
+            check(row and row[1] == revision, "存档已变化或不存在，请重新载入世界线。")
+            graph = json.loads(row[0], object_pairs_hook=unique)
+            items = []
+            for seq, raw in db.execute(
+                "SELECT seq,item FROM log WHERE world=? ORDER BY seq", (world,)
+            ):
+                check(seq == len(items) + 1, "存档日志序号不连续。")
+                items.append(json.loads(raw, object_pairs_hook=unique))
+            check(len(items) == revision, "存档日志与版本不一致。")
+        return recover_ending(data, graph, items, book)
+    except sqlite3.Error as exc:
+        raise ValueError("无法只读访问世界线数据库。") from exc
+    except (KeyError, TypeError, IndexError, AttributeError, json.JSONDecodeError,
+            RecursionError, UnicodeError) as exc:
+        raise ValueError("存档日志或剧情图损坏，无法安全救援。") from exc
+
+
+def recover_ending(data, graph, items, book):
+    ending = graph.get("epilogue")
+    check(ending, "请选择已生成剧情的后日谈存档。")
+    # Ending creation records one full visit per node on a linear path.
+    nodes = graph["nodes"]
+    start = ending.get("from_revision", 1)
+    check(type(start) is int and start == len(nodes) and 0 < start <= len(items),
+          "存档路线与日志不一致。")
+    expected = dict(node=graph["start"])
+    visited = set()
+    ranges = []
+    for i, visit in enumerate(items[:start]):
+        key = expected["node"]
+        node = nodes[key]
+        check(key not in visited and visit == dict(expected, end=node["last"]),
+              "存档日志与原路线不一致，无法核对已读区间。")
+        visited.add(key)
+        if data["action"] == "gwl-export" and data.get("kind") == "save":
+            check(isinstance(node.get("digest"), str)
+                  and re.fullmatch("[0-9a-f]{64}", node["digest"]),
+                  "缺少原始已读区间摘要，只能导出分享剧情。")
+            span = {k: node[k] for k in ("scene", "first", "last")}
+            ranges.append(portable_range(node, visit, span, node["digest"]))
+        if i + 1 < start:
+            check(len(node["next"]) == 1, "存档路线不唯一。")
+            edge = node["next"][0]
+            expected = dict(node=edge["to"], edge=edge["id"], label=edge["label"])
+    check(len(items) > start, "请先完成一轮剧情。")
+    raw = []
+    for item in items[start:]:
+        shape(item, "turn")
+        raw.append(portable(item["turn"]))
+    if data["action"] == "gwl-export" and data.get("kind") == "save":
+        maximum("私人版回合数", len(raw), POLICY["limits"]["turns"])
+    turns = unpack(raw, "after")
+    if data["action"] == "gwl-rescue":
+        return dict(mode="after", title=ending["title"], turns=turns, cursor=0,
+                    compatible=False, readonly=True, actors=turns[-1]["actors"])
+    aliases = graph.get("aliases", {})
+    # Preserve v1's visible-name mapping on matching installations. Never
+    # project a different script or replace the original range digests.
+    if ranges and book and all(digest(book, r) == r["digest"] for r in ranges):
+        view = World.preview(book, graph, items).view
+        aliases = {a: b for a, b in view.names.items() if a != b}
+    source = dict(ranges=ranges, aliases=aliases, history=[])
+    return encode(data, "after", turns, source)

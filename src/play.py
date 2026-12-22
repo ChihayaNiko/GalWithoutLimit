@@ -113,6 +113,10 @@ def handle(data, book, knowledge, folder, index, api_key):
             raise ValueError("请配置 DeepSeek 并确认发送本轮资料。")
         _running.add(key)
     try:
+        if action == "gwl-export" and not session and "world" in data:
+            from .gwl import rescue
+
+            return rescue(data, folder, book)
         if session:
             w = session.world
             mode = "side"

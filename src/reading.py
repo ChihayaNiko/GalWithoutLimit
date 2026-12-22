@@ -101,6 +101,10 @@ def handle(data, api_key=""):
     if not isinstance(game_id, str) or (game_id and game_id not in catalog.games):
         raise ValueError("请重新选择游戏")
     game = catalog.games.get(game_id)
+    if action == "gwl-rescue":
+        from .gwl import rescue
+
+        return rescue(data, game.folder if game else RUN)
     from .knowledge import legacy
 
     knowledge = game.knowledge if game else legacy

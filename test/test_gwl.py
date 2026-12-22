@@ -150,3 +150,85 @@ class Packages(TestCase):
         ref = self.turn(self.after())["ref"]
         x = self.read(self.export(ref))
         self.assertEqual(len(x["turns"][0]["events"]), 2)
+
+    def test_rescue(self):
+        ref = self.turn(self.after())["ref"]
+        old = self.export(ref)
+        db = self.player.root / "worldlines.sqlite3"
+        before = db.read_bytes()
+        calls = len(self.player.calls)
+        original = self.player.book.pop("雨天")
+        for changed in (False, True):
+            if changed:
+                self.player.book["雨天"] = [["甲", "变化"], original[1]]
+            result = self.call("gwl-rescue", **ref)
+            self.assertFalse(result["compatible"])
+            self.assertNotIn("ref", result)
+            self.assertEqual(result["turns"][0]["lines"][0]["text"], "等车吧。")
+            rescued = self.export(ref)
+            self.assertEqual(json.loads(rescued), json.loads(old))
+            self.assertFalse(self.read(rescued, "gwl-preview")["compatible"])
+            story = self.export(ref, "story")
+            self.assertEqual(self.read(story, "gwl-preview")["turns"][0]["lines"],
+                             result["turns"][0]["lines"])
+            with self.assertRaises(ValueError):
+                self.read(rescued)
+            with self.assertRaises(ValueError):
+                self.turn(ref)
+        self.assertEqual(len(self.player.calls), calls)
+        self.assertEqual(db.read_bytes(), before)
+        self.player.book["雨天"] = original
+        self.assertNotEqual(self.read(rescued)["ref"]["world"], ref["world"])
+
+    def test_rescue_bad_sequence(self):
+        import sqlite3
+        from contextlib import closing
+        ref = self.turn(self.after())["ref"]
+        with self.assertRaises(ValueError):
+            self.call("gwl-rescue", **dict(ref, revision=1))
+        with closing(sqlite3.connect(self.player.root / "worldlines.sqlite3")) as db, db:
+            db.execute("UPDATE worlds SET revision=revision+1")
+        ref["revision"] += 1
+        with self.assertRaisesRegex(ValueError, "日志"):
+            self.export(ref, "story")
+
+    def test_limits(self):
+        ref = self.turn(self.after())["ref"]
+        for kind, label in (("story", "句数"), ("save", "回合数")):
+            obj = json.loads(self.export(ref, kind))
+            obj["turns"] *= 2001
+            with self.assertRaisesRegex(ValueError, label + ".*2001.*2000"):
+                self.read(json.dumps(obj, ensure_ascii=False, separators=(",", ":")))
+        content = self.export(ref, "story")
+        for limit in (1048576, 4194304):
+            with self.assertRaisesRegex(ValueError, f"字节.*{limit+1}.*{limit}"):
+                self.read(content + " " * (limit+1-len(content.encode())))
+
+    def test_rescue_missing_digest(self):
+        import sqlite3
+        from contextlib import closing
+
+        ref = self.turn(self.after())["ref"]
+        with closing(sqlite3.connect(self.player.root / "worldlines.sqlite3")) as db, db:
+            graph = json.loads(db.execute("SELECT graph FROM worlds").fetchone()[0])
+            del graph["nodes"][graph["start"]]["digest"]
+            db.execute("UPDATE worlds SET graph=?", (json.dumps(graph),))
+        self.assertTrue(self.call("gwl-rescue", **ref)["readonly"])
+        self.assertFalse(self.read(self.export(ref, "story"), "gwl-preview")["compatible"])
+        with self.assertRaisesRegex(ValueError, "摘要"):
+            self.export(ref)
+
+    def test_export_limit_and_nested_fields(self):
+        from src import gwl
+
+        ref = self.turn(self.after())["ref"]
+        obj = json.loads(self.export(ref))
+        with self.assertRaisesRegex(ValueError, "句数.*2001.*2000"):
+            gwl.encode(dict(kind="story", title="雨"), "after", obj["turns"] * 2001, None)
+        obj["source"]["ranges"] *= 513
+        with self.assertRaisesRegex(ValueError, "区间数.*513.*512"):
+            self.read(json.dumps(obj))
+        obj["source"]["ranges"] = obj["source"]["ranges"][:1]
+        obj["turns"][0]["lines"][0]["text"] = "雨" * 401
+        with self.assertRaisesRegex(ValueError, "lines.0.text.*401.*400"):
+            self.read(json.dumps(obj))

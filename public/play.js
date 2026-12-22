@@ -3,7 +3,7 @@ export function theatre(call,afterClose){
  const $=id=>document.getElementById(id)
  const dialog=$('theatre'), form=$('stageForm'), music=$('stageMusic')
  const urls=new Map()
- let readonly,ref,mode,scene,roster,brief,frames=[],at=0,pending=false,timer
+ let readonly,rescue,ref,mode,scene,roster,brief,frames=[],at=0,pending=false,timer
  const current=()=>frames[at]
  function release(){
   music.pause();music.removeAttribute('src')
@@ -41,7 +41,7 @@ export function theatre(call,afterClose){
   $('stageNext').disabled=pending||!f||last
   $('stageExit').disabled=pending
   $('stageSend').disabled=pending||!last&&!!f
-  $('gwlExport').hidden=readonly||!f
+  $('gwlExport').hidden=(readonly&&!rescue)||!f
   $('gwlSave').disabled=$('gwlStory').disabled=pending
   $('stageControls').hidden=readonly||!!f&&(!last||scene.end)
   $('stageChoices').replaceChildren()
@@ -97,7 +97,7 @@ export function theatre(call,afterClose){
   }
  }
  async function download(kind){
-  if(readonly||pending||!current())return
+  if((readonly&&!rescue)||pending||!current())return
   const title=$('gwlTitle').value.trim()||current().scene
   const summary=$('gwlSummary').value.trim()
   pending=true;paint()
@@ -115,6 +115,7 @@ export function theatre(call,afterClose){
  $('gwlStory').onclick=()=>download('story')
  return function open(opts){
   readonly=!!opts.readonly
+  rescue=readonly&&!!opts.rescue
   $('gwlExport').open=false
   $('gwlTitle').value=opts.title||''
   $('gwlSummary').value=''

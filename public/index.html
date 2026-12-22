@@ -26,6 +26,8 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <div class="row"><h2>随身剧情 · GWL</h2><button id="gwlOpen">打开 .gwl 文件</button></div>
 <input hidden id="gwlFile" type="file" accept=".gwl">
 <small>可离线回放。私人存档需先选对应游戏才能续玩。文件仅在本机读取。</small>
+<div class="row"><label>后日谈存档 <select id="rescueWorld"></select></label><button id="gwlRescue">只读救援并导出</button></div>
+<small>原作缺失或已变更时，可回放已生成的后日谈。续玩仍需匹配原作。</small>
 <div id="gwlMessage" role="status"></div>
 <div id="gwlReview" hidden><p id="gwlInfo"></p>
 <div class="row"><button id="gwlWatch">只读回放</button><button class="primary" id="gwlResume">导入并继续</button><button id="gwlCancel">取消</button></div></div>
@@ -584,6 +586,11 @@ function resetPreview(){
 async function listWorlds(id){
  const {worlds}=await call({action:'world-list'})
  $('world').replaceChildren(new Option('手动定位 · 旧版存档',''),...worlds.map(w=>new Option(w.name+' · '+w.id.slice(0,6),w.id)))
+ $('rescueWorld').replaceChildren(new Option('选择要救援的存档',''),...worlds.map(w=>{
+  const option=new Option(w.name+' · '+w.id.slice(0,6),w.id)
+  option.dataset.revision=w.revision
+  return option
+ }))
  const selected=worlds.find(w=>w.id===id)
  $('world').value=selected?.id||''
  return selected
@@ -766,13 +773,24 @@ function resetGwl(){
  $('gwlMessage').textContent=''
  $('gwlFile').value=''
 }
+$('gwlRescue').onclick=()=>run('只读核对存档…',async()=>{
+ resetGwl()
+ const option=$('rescueWorld').selectedOptions[0]
+ if(!option?.value){$('gwlMessage').textContent='请先选择后日谈存档。';return}
+ const ref={world:option.value,revision:Number(option.dataset.revision)}
+ try{
+  const result=await call({action:'gwl-rescue',...ref})
+  openTheatre({...result,readonly:true,rescue:true,ref})
+ }catch(e){$('gwlMessage').textContent=e.message}
+})
 $('gwlOpen').onclick=()=>{resetGwl();$('gwlFile').click()}
 $('gwlCancel').onclick=resetGwl
 $('gwlFile').onchange=()=>run('检查 GWL…',async()=>{
  const file=$('gwlFile').files[0]
  if(!file)return
  try{
-  if(!/\.gwl$/i.test(file.name)||file.size>4194304)throw Error('请选择不超过 4 MiB 的 .gwl 文件。')
+  if(!/\.gwl$/i.test(file.name))throw Error('请选择 .gwl 文件。')
+  if(file.size>4194304)throw Error('GWL 文件字节数超限，实际 '+file.size+'，上限 4194304。')
   const content=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer())
   const result=await call({action:'gwl-preview',content})
   imported={content,result,game}
