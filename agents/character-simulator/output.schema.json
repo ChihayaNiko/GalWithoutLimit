@@ -1,0 +1,15 @@
+{
+  "type": "object",
+  "properties": {
+    "intent": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160,
+      "pattern": "\\S"
+    }
+  },
+  "required": [
+    "intent"
+  ],
+  "additionalProperties": false
+}

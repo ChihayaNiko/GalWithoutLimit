@@ -1,5 +1,6 @@
 <!doctype html>
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="/play.css">
 <title>本地游戏续写 · GalWithoutLimit</title>
 <style>
 *{box-sizing:border-box}body{margin:4vh auto;padding:0 20px 8vh;max-width:850px;background:#f6f3ed;color:#34302e;font:16px/1.75 system-ui}
@@ -21,6 +22,29 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <p><button id="exe" class="primary">添加游戏 EXE</button> <button id="folder">仅导入剧本目录</button></p>
 <small>选择实际显示游戏窗口的程序，不会启动它。登记后自动扫描所在目录，游戏运行时识别窗口对白。两种模式均扫描可读剧本和 XP3 内的文本。目录模式不观察窗口。</small>
 <div id="report"></div></section>
+<section id="playBox">
+<div class="row"><h2>即时插曲</h2><button class="primary" id="sideStart">从此处开场 →</button></div>
+<p id="playPoint">请在下方定位到已读的剧情行。</p>
+<small>使用下方已确认的剧情进度。退出即结束，不改变游戏和世界线。可在这里选择本轮人物。</small>
+<div class="row"><label>同场人物（最多三人） <select id="playCast" multiple size="3"></select></label>
+<button id="continueAfter" hidden>继续本线后日谈 →</button></div></section>
+<dialog id="theatre" aria-labelledby="stageTitle">
+<div id="stage">
+<img id="stageBg" alt="" hidden><img id="stageActor" alt="" hidden>
+<div class="row"><b id="stageTitle"></b><button id="stageExit">退出</button></div>
+<div class="glass"><div class="row"><b id="stageName"></b><small id="stageCount"></small></div>
+<p id="stageText" aria-live="polite"></p>
+<div class="row"><button id="stagePrev">上一句</button><label><input type="checkbox" id="stageAuto"> 自动播放</label><button id="stageNext">下一句 ›</button></div></div>
+</div>
+<form id="stageForm">
+<div id="stageControls"><div id="stageChoices"></div>
+<textarea id="stageInput" rows="2" maxlength="500" required placeholder="你想说什么，或者试着做什么？" aria-label="自由行动"></textarea>
+<div class="row"><small>将行动、相关原作片段、人物档案、知情限制和近期剧情发给 DeepSeek。每轮会多次调用并计费。</small><button class="primary" id="stageSend">发送并游玩 →</button></div></div>
+<div id="stageNotice" role="status"></div>
+<details><summary>本地演出素材 · 可选</summary>
+<small>仅在本页读取。背景用场景名，人物图用人物名或「人物名-表情」，音乐用 bgm-calm、bgm-rain、bgm-night 或 bgm-warm。支持 PNG、JPEG、WebP、MP3、OGG 和 WAV。</small>
+<input type="file" multiple id="stageFiles" accept="image/png,image/jpeg,image/webp,audio/*"></details>
+<audio id="stageMusic" hidden controls loop></audio></form></dialog>
 <section id="afterBox">
 <div class="row"><h2>从结局开始 · 后日谈</h2><button id="browseEnds" class="primary">选择结局</button></div>
 <small>不用重玩。选定一条线的终幕，另开存档。想从任意进度续写，继续使用下方的定位与世界线。</small>
@@ -35,7 +59,7 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <label>结局前情 · 可修改<textarea id="endBrief" maxlength="1200" rows="4"></textarea></label>
 <label>想看的后续<textarea id="endWish" rows="2" maxlength="500" placeholder="例如，一年后两人回到初遇的地方，兑现当时的约定。"></textarea></label>
 <div class="row"><button id="localEnd">只建立结局存档</button><button id="playEnd" class="primary">准备后日谈 →</button></div>
-<small>准备时由 DeepSeek 推演人物行动。核对本线记忆并确认后，再生成、审查和入档。每次开始均新建存档。</small>
+<small>每次新建独立结局存档。进入播放器后，点击发送才生成剧情并自动保存。</small>
 </div></div></section>
 <section><div class="row"><b id="agent">检查剧情读取 Agent…</b><button id="pause">暂停观察</button></div>
 <progress id="progress" style="width:100%;accent-color:#77364a"></progress>
@@ -128,6 +152,7 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <div class="row"><button id="go" class="primary">发送并生成后续</button><button id="clear">清除当前存档</button></div></section></div>
 <div id="status" role="status"></div>
 <script type="module">
+import {theatre} from './play.js'
 import {linearGraph,displayWorld} from './worldlines.js'
 import {decode,encode,fork,timeline} from './evolution.js'
 const $=id=>document.getElementById(id)
@@ -291,7 +316,10 @@ function render(){
  $('choices').append(b)
  }
 }
-function invalidate(){resetPreview();$('evolutionBody').textContent='';$('relationPlot').hidden=true;revision++;store=null;$('branches').hidden=true;clearPortrait();$('cards').replaceChildren();knowledgeRows=[];$('matches').textContent='';$('query').value='';$('lookup').hidden=true;ready=false;$('analyze').disabled=true;$('editor').hidden=true;$('context').textContent='';who.replaceChildren();turns=[];status('')}
+function invalidate(){
+ $('playPoint').textContent='请在下方定位到已读的剧情行。'
+ $('playCast').replaceChildren();$('continueAfter').hidden=true
+ resetPreview();$('evolutionBody').textContent='';$('relationPlot').hidden=true;revision++;store=null;$('branches').hidden=true;clearPortrait();$('cards').replaceChildren();knowledgeRows=[];$('matches').textContent='';$('query').value='';$('lookup').hidden=true;ready=false;$('analyze').disabled=true;$('editor').hidden=true;$('context').textContent='';who.replaceChildren();turns=[];status('')}
 async function read(person,source=""){
  session=source
  invalidate()
@@ -305,7 +333,12 @@ async function read(person,source=""){
  who.replaceChildren(...(data.cast.length?data.cast:['旁白']).map(x=>new Option(x,x)))
  if(data.cast.includes(person))who.value=person
  $('lookup').hidden=!world&&scene.value===info.demo
- ready=true;restore();await getNotes();await showPortrait()
+ ready=true;restore()
+ const initial=world?.turns.at(-1)?.actors||[who.value,...data.cast.filter(x=>x!==who.value).slice(0,1)]
+ $('playCast').replaceChildren(...data.cast.map(x=>new Option(x,x,false,initial.includes(x))))
+ $('playPoint').textContent=scene.value+' · 第 '+line.value+' 行'+(world?' · 已载入存档':route?' · '+route.name:' · 仅当前场景')+'　'+data.context.split('\n').at(-1).slice(0,64)
+ $('continueAfter').hidden=!world?.afterStory
+ await getNotes();await showPortrait()
 }
 $('search').onclick=()=>run('检索中…',async()=>{
  const {evidence}=await call({...pos(),action:'search',query:$('query').value})
@@ -665,12 +698,12 @@ $('browseEnds').onclick=()=>run('按路线整理结局与关系…',async()=>{
  endCards=endings
  for(const r of routes){
   const key=r.scenes.at(-1),n=r.limits?.[key]||info.scenes[key]
-  if(key!==info.demo&&info.scenes[key]>=n)endCards.push({title:r.name,kind:'自定义路线',key,n})
+  if(key!==info.demo&&info.scenes[key]>=n)endCards.push({title:r.name,kind:'自定义路线',key,n,route:r})
  }
  const count=endCards.length
  const keys=Object.keys(info.scenes).filter(k=>k!==info.demo)
  for(const key of keys)endCards.push({title:key,kind:'手动指定终幕',key,n:info.scenes[key]})
- $('endingCount').textContent=keys.length?'以下包含剧透。找到 '+count+' 条路线或候选，按最后一幕建立记忆，不合并分歧剧情。也可手动指定任一场景。':'暂时没有可用剧本，请先导入游戏或等待扫描完成。'
+ $('endingCount').textContent=keys.length?'以下包含剧透。找到 '+count+' 条路线或候选，自定义路线经确认后继承前史，其他候选仅使用终幕。也可手动指定任一场景。':'暂时没有可用剧本，请先导入游戏或等待扫描完成。'
  $('endingList').replaceChildren(...endCards.map((c,i)=>new Option(c.kind+' · '+c.title,i)))
  $('allEnds').hidden=!count
  $('endPanel').hidden=false
@@ -696,20 +729,31 @@ $('allEnds').onclick=()=>run('整理各线终幕…',async()=>{
 async function startEnding(prepare){
  const c=endCard,person=$('endingWho').value
  if(!c)throw Error('请重新选择结局。')
+ if(c.route&&!confirm('确认已读这条路线？将继承所列各场景，未指定截止行时按整场已读处理。\n'+c.route.scenes.map(s=>s+' · 至第 '+(c.route.limits?.[s]||info.scenes[s])+' 行').join('\n')))return
  if(prepare&&!info.cloud)throw Error('请配置 DeepSeek，或只建立结局存档。')
  const summary=$('endBrief').value.trim(),direction=$('endWish').value.trim()||'从原作结局之后开始，写一段符合人物关系与性格的日常后日谈。'
  save()
- const next=await call({action:'ending-start',key:c.key,n:c.n,title:c.title.slice(0,100),version:c.version})
+ const next=await call({action:'ending-start',key:c.key,n:c.n,title:c.title.slice(0,100),version:c.version,route:c.route})
  await openWorld(next.world,person)
  brief.value=c.title+' · '+(summary||'承接原作终幕。')
  wish.value=direction
- for(const opt of $('actors').options)opt.selected=opt.value==='将臣'
+ for(const opt of $('actors').options)opt.selected=Array.from($('playCast').selectedOptions,o=>o.value).includes(opt.value)
  save();$('endPanel').hidden=true
  $('notes').scrollIntoView({block:'center'})
- if(prepare){await decideActions();await generate()}
+ if(prepare)await launchPlay('after',direction,brief.value)
 }
 $('localEnd').onclick=()=>run('建立独立结局存档…',()=>startEnding(false))
 $('playEnd').onclick=()=>run('建立存档并推演人物行动…',()=>startEnding(true))
+const openTheatre=theatre(call,(id,person)=>run('载入后日谈…',()=>openWorld(id,person)))
+async function launchPlay(mode,request='',summary=''){
+ if(!ready)throw Error('请先定位原作剧情。')
+ const roster=Array.from($('playCast').selectedOptions,o=>o.value)
+ if(!roster.length||roster.length>3)throw Error('请先选择 1–3 位同场人物。')
+ const token=mode==='side'?await call({action:'play-start',...(world?ref():{key:scene.value,n:Number(line.value),route})}):ref()
+ openTheatre({mode,actors:roster,ref:token,wish:request,brief:summary,turns:mode==='after'?world.turns:[]})
+}
+$('sideStart').onclick=()=>run('准备临时插曲…',()=>launchPlay('side'))
+$('continueAfter').onclick=()=>run('打开后日谈…',()=>launchPlay('after','',world.turns.length?'':brief.value))
 await run('读取场景…' ,()=>loadGame(localStorage.getItem('gal.selected')||''))
-setInterval(()=>{if(!busy&&!document.hidden)refresh().catch(()=>status('本地服务连接中断'))},4000)
+setInterval(()=>{if(!busy&&!document.hidden&&!$('theatre').open)refresh().catch(()=>status('本地服务连接中断'))},4000)
 </script></html>

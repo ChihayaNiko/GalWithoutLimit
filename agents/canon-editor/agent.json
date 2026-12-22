@@ -1,0 +1,48 @@
+{
+  "id": "canon-editor",
+  "version": 1,
+  "required": [
+    "canon-review",
+    "character-review",
+    "cognition-audit",
+    "world-state-audit",
+    "continuity-review",
+    "route-audit"
+  ],
+  "optional": {
+    "review-evidence": [
+      "issues"
+    ],
+    "timeline-audit": [
+      "story.get_history"
+    ],
+    "relationship-audit": [
+      "relationship.get_history"
+    ],
+    "evidence-investigation": [
+      "world.get_snapshot"
+    ],
+    "foreshadowing-audit": [
+      "story.get_open_threads"
+    ],
+    "pacing-review": [
+      "story.get_history"
+    ],
+    "dialogue-review": [
+      "scene.get_cast"
+    ],
+    "repetition-review": [
+      "story.get_history"
+    ],
+    "player-choice-audit": [
+      "route.get_choices"
+    ],
+    "style-review": [
+      "world.get_snapshot"
+    ]
+  },
+  "max_skills": 2,
+  "max_tools": 3,
+  "max_model_calls": 3,
+  "max_output_tokens": 950
+}

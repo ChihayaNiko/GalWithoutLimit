@@ -73,3 +73,28 @@ class Perspective:
 
     def canonical(self, name):
         return self.names.get(normalized(name), name)
+
+
+def confirmed_route(book, key, n, route, *, final=False):
+    """Only accept the chosen prefix, with the exact cutoffs the player supplied."""
+    from .continuation import DEMO
+
+    view = Perspective(book, key, n, route)
+    if route:
+        scenes = route.get("scenes", [])
+        limits = route.get("limits", {})
+        if (
+            DEMO in scenes
+            or any(limit > len(book[s]) for s, limit in limits.items())
+            or n > limits.get(key, len(book[key]))
+            or (
+                final
+                and (
+                    not scenes
+                    or scenes[-1] != key
+                    or n != limits.get(key, len(book[key]))
+                )
+            )
+        ):
+            raise ValueError("路线或截止行已变化，请核对所选进度。")
+    return view

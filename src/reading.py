@@ -134,6 +134,10 @@ def handle(data, api_key=""):
     if action == "write" and "world" not in data:
         return write(data, api_key)
     book = game.book.copy() if game else {**library(), DEMO: OPENING}
+    if action in ("play-start", "play-turn", "play-close"):
+        from .play import handle as play
+
+        return play(data, book, knowledge, game.folder if game else RUN, index, api_key)
     if action in ("endings", "ending-info", "ending-start", "ending-analyze"):
         from .endings import handle as ending_request
 

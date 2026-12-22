@@ -1,4 +1,4 @@
-"""Post-game starts. Each ending uses one explicitly scoped final scene."""
+"""Post-game starts with an explicit finale or a confirmed linear route."""
 
 import re
 from collections import Counter
@@ -116,6 +116,24 @@ def handle(data, book, knowledge, folder, legacy, api_key):
     title = title.strip()
     node = dict(scene=card["key"], first=1, last=card["n"])
     graph = dict(start="final", nodes={"final": node})
+    if data.get("route"):
+        from .identity import confirmed_route
+
+        route = data["route"]
+        view = confirmed_route(book, card["key"], card["n"], route, final=True)
+        nodes = {}
+        for i, (scene, end) in enumerate(view.path):
+            edges = []
+            if i + 1 < len(view.path):
+                edges.append(
+                    dict(
+                        id=f"path-{i}",
+                        label="进入 " + view.path[i + 1][0][:140],
+                        to=str(i + 1),
+                    )
+                )
+            nodes[str(i)] = dict(scene=scene, first=1, last=end, next=edges)
+        graph = dict(start="0", nodes=nodes, aliases=route.get("aliases", {}))
     request = dict(action="world-create", name="后日谈 · " + title[:50], graph=graph)
     folder.mkdir(exist_ok=True, parents=True)
     world = World(folder / "worldlines.sqlite3", book, request)

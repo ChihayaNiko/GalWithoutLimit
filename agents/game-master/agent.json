@@ -1,0 +1,42 @@
+{
+  "id": "game-master",
+  "version": 1,
+  "required": [
+    "intent-understanding",
+    "action-validation",
+    "task-routing",
+    "conflict-arbitration",
+    "world-rule-enforcement",
+    "state-transition"
+  ],
+  "optional": {
+    "intervention": [
+      "story.get_history"
+    ],
+    "route-fork": [
+      "route.get_choices"
+    ],
+    "deadlock-resolution": [
+      "story.get_history"
+    ],
+    "failure-recovery": [
+      "world.get_snapshot"
+    ],
+    "budget-control": [
+      "story.get_open_threads"
+    ],
+    "consequence-resolution": [
+      "relationship.get_history"
+    ],
+    "replanning-decision": [
+      "story.get_open_threads"
+    ],
+    "canon-override": [
+      "world.get_snapshot"
+    ]
+  },
+  "max_skills": 2,
+  "max_tools": 3,
+  "max_model_calls": 3,
+  "max_output_tokens": 550
+}

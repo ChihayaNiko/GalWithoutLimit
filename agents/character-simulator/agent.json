@@ -1,0 +1,56 @@
+{
+  "id": "character-simulator",
+  "version": 1,
+  "required": [
+    "character-simulation",
+    "knowledge-boundary",
+    "character-voice",
+    "motivation-reasoning",
+    "dialogue-writing",
+    "action-coordination",
+    "scene-writing",
+    "continuity"
+  ],
+  "optional": {
+    "emotional-expression": [
+      "character.get_memory"
+    ],
+    "inner-monologue": [
+      "character.get_self"
+    ],
+    "relationship-interaction": [
+      "character.get_self"
+    ],
+    "conflict-interaction": [
+      "character.get_memory"
+    ],
+    "humor-writing": [
+      "character.get_voice_samples"
+    ],
+    "subtle-expression": [
+      "character.get_voice_samples"
+    ],
+    "multi-character": [
+      "scene.get_cast"
+    ],
+    "environmental-description": [
+      "scene.get_cast"
+    ],
+    "refusal-reasoning": [
+      "character.get_self"
+    ],
+    "memory-recall": [
+      "character.get_memory"
+    ],
+    "character-growth": [
+      "character.get_memory"
+    ],
+    "player-response": [
+      "scene.get_cast"
+    ]
+  },
+  "max_skills": 2,
+  "max_tools": 3,
+  "max_model_calls": 3,
+  "max_output_tokens": 600
+}

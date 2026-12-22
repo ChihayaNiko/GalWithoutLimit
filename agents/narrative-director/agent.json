@@ -1,0 +1,50 @@
+{
+  "id": "narrative-director",
+  "version": 1,
+  "required": [
+    "narrative-planning",
+    "canon-alignment",
+    "scene-planning",
+    "narrative-pacing",
+    "causal-planning"
+  ],
+  "optional": {
+    "story-arc": [
+      "写短期方向。"
+    ],
+    "branch-design": [
+      "route.get_choices"
+    ],
+    "foreshadowing": [
+      "story.get_open_threads"
+    ],
+    "conflict-design": [
+      "world.get_snapshot"
+    ],
+    "emotional-pacing": [
+      "story.get_history"
+    ],
+    "relationship-progression": [
+      "relationship.get_history"
+    ],
+    "ending-design": [
+      "story.get_open_threads"
+    ],
+    "dynamic-replanning": [
+      "story.get_history"
+    ],
+    "player-agency": [
+      "route.get_choices"
+    ],
+    "subplot-management": [
+      "story.get_open_threads"
+    ],
+    "daily-life": [
+      "world.get_snapshot"
+    ]
+  },
+  "max_skills": 2,
+  "max_tools": 3,
+  "max_model_calls": 3,
+  "max_output_tokens": 1200
+}

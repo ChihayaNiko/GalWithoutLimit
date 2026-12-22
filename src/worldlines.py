@@ -263,12 +263,28 @@ class World:
                 if ending is not None:
                     graph["epilogue"] = ending
                     items[0]["end"] = graph["nodes"][key]["last"]
+                    # Only the ending importer supplies this ordered, linear path.
+                    for _ in range(len(graph["nodes"]) - 1):
+                        (edge,) = graph["nodes"][key]["next"]
+                        key = edge["to"]
+                        items.append(
+                            dict(
+                                node=key,
+                                end=graph["nodes"][key]["last"],
+                                edge=edge["id"],
+                                label=edge["label"],
+                            )
+                        )
+                    if len(items) > 1:
+                        graph["epilogue"]["from_revision"] = len(items)
                 parent = None
             else:
                 at = data.get("at")
                 if type(at) != int or not 1 <= at <= self.rev:
                     raise ValueError("请选择有效的回退位置。")
-                graph, items, parent = self.graph, self.log[:at], self.id
+                graph, items, parent = dict(self.graph), self.log[:at], self.id
+                if at < graph.get("epilogue", {}).get("from_revision", 1):
+                    graph.pop("epilogue", None)
             with closing(self.connect()) as db, db:
                 db.execute(
                     "INSERT INTO worlds VALUES(?,?,?,?,?)",
@@ -338,6 +354,7 @@ class World:
                     for x in self.log
                 ],
                 options=[dict(id=e["id"], label=e["label"]) for e in self.available],
+                afterStory=bool(self.graph.get("epilogue")),
                 ending=not self.node["next"] and self.end == self.node["last"],
                 facts=self.facts,
             )

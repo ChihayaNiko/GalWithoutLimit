@@ -12,7 +12,7 @@ def digest(value):
     return hashlib.sha256(dump(value).encode()).hexdigest()
 
 
-def collect(world, knowledge):
+def collect(world, knowledge, *, people=None):
     groups = []
 
     def add(kind, line, text, **fields):
@@ -76,13 +76,17 @@ def collect(world, knowledge):
         rows.sort(key=lambda x: x["line"])
 
     # Knowledge.profile enforces partial-route guards and alias visibility.
-    names = sorted(
-        {
-            world.view.canonical(w)
-            for s, a, b in world.ranges
-            for w, _ in world.book[s][a - 1 : b]
-            if w not in EXCLUDED
-        }
+    names = (
+        people
+        if people is not None
+        else sorted(
+            {
+                world.view.canonical(w)
+                for s, a, b in world.ranges
+                for w, _ in world.book[s][a - 1 : b]
+                if w not in EXCLUDED
+            }
+        )
     )
     recorded = set()
     for name in names:

@@ -1,0 +1,27 @@
+#playBox{border-top:4px solid #8b4455}
+#playBox h2{margin:0}
+#playBox p{margin:.35em 0}
+#theatre{width:min(930px,96vw);max-height:94dvh;border:0;border-radius:20px;padding:0;background:#172b2a;color:#f9f2df;box-shadow:0 30px 90px #0005}
+#theatre::backdrop{background:#101717b8;backdrop-filter:blur(5px)}
+#theatre form{padding:18px 24px;background:#faf6ef;color:#403b35}
+#theatre label,#theatre small{color:inherit}
+#theatre button{color:#29423e;font-size:15px}
+#theatre button.primary{background:#27584e;color:white;border-color:#27584e}
+#theatre .row{gap:8px}
+#stage{position:relative;isolation:isolate;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;min-height:clamp(310px,48dvh,540px);padding:20px;background:radial-gradient(ellipse at 75% 60%,#eac397,transparent 53%),linear-gradient(145deg,#426e78,#7b9d95)}
+#stage[data-mood=rain]{background:linear-gradient(150deg,#233b54,#6f9197 65%,#c0bfa6)}
+#stage[data-mood=night]{background:radial-gradient(circle at 80% 30%,#f8edd0 0 4%,transparent 4.3%),linear-gradient(145deg,#13182f,#4c587a)}
+#stage[data-mood=warm]{background:linear-gradient(150deg,#784857,#d58970 60%,#f4c398)}
+#stageBg,#stageActor{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
+#stageActor{object-fit:contain;object-position:center bottom;z-index:-1}
+#stage .row:first-of-type{background:#0b24267d;padding:6px 12px;border-radius:12px}
+#stage .glass{background:#102526e8;padding:14px 22px;border-radius:14px;border:1px solid #fff3;overflow-wrap:anywhere}
+#stageName{color:#ffdb9b;font-weight:600}
+#stageText{font:clamp(18px,2.5vw,23px)/1.7 Georgia,serif;white-space:pre-wrap;margin:.45em 0;min-height:3.4em;max-height:23dvh;overflow:auto}
+#stageChoices{display:flex;flex-wrap:wrap;gap:8px}
+#stageChoices button{flex:1 1 150px;text-align:left}
+#stageInput{margin:10px 0 4px}
+#stageNotice{color:#87334c;min-height:1.6em}
+#theatre details{padding:8px 12px;margin:8px 0}
+#stageFiles{width:100%}
+@media(max-width:580px){#stage{padding:10px}#theatre form{padding:12px}#stage .glass{padding:12px}#stageChoices button{flex-basis:100%}}

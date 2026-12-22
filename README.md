@@ -1,5 +1,7 @@
 # GalWithoutLimit
 
+**网页游玩**　[配置 Agent 4–8，体验即时插曲和结局后日谈](docs/agent4-8.md)。插曲退出即结束，后日谈可从独立世界线继续。
+
 **Galgame 续写**　运行 `python server.py`，打开 http://127.0.0.1:4173/ 。[添加本地游戏、建立知识库并续写](LOCAL_READING.md)。
 
 本地阅读页支持[世界线存档、跨章检索与角色记忆](docs/worldlines.md)，可按实际选择推进剧情、核对结局关系并从历史记录分支。

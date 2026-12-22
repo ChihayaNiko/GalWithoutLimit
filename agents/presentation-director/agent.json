@@ -1,0 +1,48 @@
+{
+  "id": "presentation-director",
+  "version": 1,
+  "required": [
+    "script-conversion",
+    "dialogue-segmentation",
+    "speaker-identification",
+    "scene-direction",
+    "asset-matching",
+    "script-validation"
+  ],
+  "optional": {
+    "sprite-direction": [
+      "scene.get_cast"
+    ],
+    "expression-mapping": [
+      "stage.get_lines"
+    ],
+    "bgm-direction": [
+      "stage.get_lines"
+    ],
+    "sound-effects": [
+      "stage.get_lines"
+    ],
+    "camera-direction": [
+      "scene.get_cast"
+    ],
+    "transition-design": [
+      "stage.get_lines"
+    ],
+    "choice-presentation": [
+      "stage.get_choices"
+    ],
+    "voice-direction": [
+      "stage.get_lines"
+    ],
+    "visual-pacing": [
+      "stage.get_lines"
+    ],
+    "fallback-presentation": [
+      "scene.get_cast"
+    ]
+  },
+  "max_skills": 2,
+  "max_tools": 3,
+  "max_model_calls": 3,
+  "max_output_tokens": 1450
+}

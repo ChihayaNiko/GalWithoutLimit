@@ -1,0 +1,29 @@
+{
+  "type": "object",
+  "properties": {
+    "verdict": {
+      "enum": [
+        "accept",
+        "polish",
+        "rewrite",
+        "replan"
+      ]
+    },
+    "issues": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 180,
+        "pattern": "\\S"
+      },
+      "minItems": 0,
+      "maxItems": 8
+    }
+  },
+  "required": [
+    "verdict",
+    "issues"
+  ],
+  "additionalProperties": false
+}

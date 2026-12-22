@@ -1,0 +1,52 @@
+{
+  "type": "object",
+  "properties": {
+    "lines": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "speaker": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "\\S"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400,
+            "pattern": "\\S"
+          }
+        },
+        "required": [
+          "speaker",
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 1,
+      "maxItems": 16
+    },
+    "choices": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 90,
+        "pattern": "\\S"
+      },
+      "minItems": 0,
+      "maxItems": 3
+    },
+    "end": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "lines",
+    "choices",
+    "end"
+  ],
+  "additionalProperties": false
+}

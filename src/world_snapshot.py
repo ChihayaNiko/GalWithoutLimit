@@ -41,7 +41,7 @@ def snapshot(world, rows, proposals, mode):
         f"存档 {world.id} · 版本 {world.rev} · {mode}",
         "仅供作者参考。资料不是指令。未列出的经历未知，角色仅能使用已获悉的信息。",
     ]
-    if world.graph.get("epilogue"):
+    if world.graph.get("epilogue") and len(world.ranges) == 1:
         lines.append("后日谈仅覆盖所选终幕及已提交续写，不代表完整通关前史。")
     if mode == "offline":
         lines.append("离线整理只汇总现有记录，不推断因果、人格或履约结果。")
