@@ -232,3 +232,55 @@ class Packages(TestCase):
         obj["turns"][0]["lines"][0]["text"] = "雨" * 401
         with self.assertRaisesRegex(ValueError, "lines.0.text.*401.*400"):
             self.read(json.dumps(obj))
+
+    def test_gzip_roundtrip(self):
+        import base64
+        import gzip
+
+        ref = self.turn(self.after())["ref"]
+        for kind in ("story", "save"):
+            plain = self.export(ref, kind).encode()
+            packed = self.call("gwl-export", **ref, kind=kind, title="约定",
+                               cursor=0, compression="gzip")["file"]
+            self.assertEqual(gzip.decompress(base64.b64decode(packed)), plain)
+            for payload in (packed, base64.b64encode(plain).decode()):
+                preview = self.call("gwl-preview", file=payload)
+                self.assertEqual(preview["compatible"], kind == "save")
+                self.assertEqual(preview["turns"][0]["lines"][0]["text"], "等车吧。")
+            if kind == "save":
+                restored = self.call("gwl-import", file=packed)
+                self.assertNotEqual(restored["ref"]["world"], ref["world"])
+                self.player.book.clear()
+                with self.assertRaisesRegex(ValueError, "不匹配"):
+                    self.call("gwl-import", file=packed)
+
+    def test_gzip_errors(self):
+        import base64
+        import gzip
+
+        ref = self.turn(self.after())["ref"]
+        raw = self.export(ref, "story").encode()
+        packed = gzip.compress(raw)
+        for blob, reason in (
+            (packed[:-1], "GZIP"),
+            (packed[:-8] + bytes(8), "GZIP"),
+            (packed + b"junk", "GZIP"),
+            (packed + packed, "GZIP"),
+            (gzip.compress(b"x" * 5000000), "4194305.*4194304"),
+            (gzip.compress(raw.ljust(1048577)), "1048577.*1048576"),
+            (gzip.compress(b"\xff"), "UTF-8"),
+        ):
+            with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
+                self.call("gwl-preview", file=base64.b64encode(blob).decode())
+        with self.assertRaises(ValueError):
+            self.call("gwl-import", file="???")
+        self.assertEqual(len(self.call("world-list")["worlds"]), 1)
+
+    def test_gzip_side_continuation(self):
+        ref = self.turn(self.player.start())["ref"]
+        packed = self.call("gwl-export", **ref, kind="save", title="插曲",
+                           cursor=0, compression="gzip")["file"]
+        self.call("play-close", **ref)
+        restored = self.call("gwl-import", file=packed)
+        self.assertEqual(self.turn(restored["ref"])["ref"]["revision"], 2)
+        self.assertFalse((self.player.root / "worldlines.sqlite3").exists())

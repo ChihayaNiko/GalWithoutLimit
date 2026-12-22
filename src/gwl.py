@@ -1,9 +1,13 @@
 """GWL v1 portable story and private save codec. Never execute package content."""
 
+import base64
+import binascii
+import gzip
 import json
 import re
 import sqlite3
 import unicodedata
+import zlib
 from contextlib import closing
 from functools import lru_cache
 from pathlib import Path
@@ -59,6 +63,34 @@ def text(s, limit, public=False, label="文本"):
             ),
             "分享版不支持链接、标记、换行或编码素材。",
         )
+
+
+def file_content(data):
+    """Decode binary browser uploads while keeping the v1 text API intact."""
+    if "file" not in data:
+        return data.get("content")
+    encoded = data["file"]
+    check(isinstance(encoded, str) and "content" not in data)
+    try:
+        blob = base64.b64decode(encoded, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ValueError("GWL 文件传输编码无效。") from exc
+    maximum("文件字节数", len(blob), LIMIT)
+    if blob.startswith(b"\x1f\x8b"):
+        # One GZIP member only. Stop before materializing an oversized payload.
+        stream = zlib.decompressobj(16 + zlib.MAX_WBITS)
+        try:
+            blob = stream.decompress(blob, LIMIT + 1)
+        except zlib.error as exc:
+            raise ValueError("GZIP 文件损坏或校验失败。") from exc
+        check(len(blob) <= LIMIT,
+              f"GWL 解压字节数超限，实际至少 {len(blob)}，上限 {LIMIT}。")
+        check(stream.eof and not stream.unused_data,
+              "GZIP 文件不完整或包含多余数据。")
+    try:
+        return blob.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise ValueError("GWL 内容必须是 UTF-8 文本。") from exc
 
 
 def read(content):
@@ -294,6 +326,10 @@ def encode(data, mode, turns, source):
             len(raw), POLICY["limits"]["turns"])
     content = dump(obj)
     read(content)
+    if data.get("compression") == "gzip":
+        packed = gzip.compress(content.encode(), compresslevel=6, mtime=0)
+        maximum("压缩文件字节数", len(packed), LIMIT)
+        return dict(file=base64.b64encode(packed).decode("ascii"))
     return dict(content=content)
 
 
@@ -330,7 +366,7 @@ def project(obj, turns, book):
 
 
 def restore(data, book, folder):
-    obj, turns = read(data.get("content"))
+    obj, turns = read(file_content(data))
     result = {k: obj[k] for k in ("mode", "kind", "title", "cursor")}
     result.update(turns=turns, compatible=False, actors=turns[-1].get("actors", []))
     preview = data["action"] == "gwl-preview"
