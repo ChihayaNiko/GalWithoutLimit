@@ -2,7 +2,7 @@
 
 ## 启动
 
-在项目根目录将 .env.example 复制为 .env，配置 DEEPSEEK_API_KEY。建议使用 Python 3.12。
+导入游戏资料包、查阅资料或回放剧情时可以跳过密钥配置。要生成新剧情，请在项目根目录将 .env.example 复制为 .env，配置 DEEPSEEK_API_KEY。建议使用 Python 3.12。
 
 ```sh
 python3.12 -m venv runs/play-venv

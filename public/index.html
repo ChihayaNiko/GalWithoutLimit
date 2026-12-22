@@ -29,6 +29,8 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <div id="storageError" role="alert"></div></section>
 <section id="gwlBox">
 <div class="row"><h2>随身剧情 · GWL</h2><button id="gwlOpen">打开 .gwl 文件</button></div>
+<div class="row"><button id="gwlKnowledge">导出游戏资料包</button></div>
+<small>没有本地千问？先选择并扫描对应游戏，再打开他人导出的 .gwl 资料包。查看笔记和人物档案无需模型，生成新剧情仍需 DeepSeek。资料包可能含剧透。</small>
 <input hidden id="gwlFile" type="file" accept=".gwl">
 <small>支持 GZIP 压缩和旧版未压缩文件。私人存档需先选对应游戏才能续玩。文件仅在本机读取。</small>
 <div class="row"><label>后日谈存档 <select id="rescueWorld"></select></label><button id="gwlRescue">只读救援并导出</button></div>
@@ -141,7 +143,7 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <details id="facts"><summary id="sourceLabel">查看本场已读内容的分析与原文依据</summary>
 <label>筛选 <select id="category"><option value="">全部</option><option value="关系">人物关系</option><option value="变化">性格与态度变化</option><option value="事件">重要事件</option></select></label>
 <div id="cards"></div>
-<small>以上是本机千问的推断，按片段完成进度展示最近 60 条。点击标题可核对原文。</small>
+<small>以上为本地分析或导入的资料，按片段完成进度展示最近 60 条。点击标题可核对原文。</small>
 </details></section>
 <section id="branches" hidden>
 <div id="legacyBranch"><div class="row"><h2>续写分支</h2><select id="branch" aria-label="切换存档"></select></div>
@@ -805,6 +807,18 @@ function resetGwl(){
  $('gwlMessage').textContent=''
  $('gwlFile').value=''
 }
+$('gwlKnowledge').onclick=()=>run('整理游戏资料…',async()=>{
+ resetGwl()
+ try{
+  const {file,count}=await call({action:'gwl-knowledge-export'})
+  const bytes=Uint8Array.from(atob(file),c=>c.charCodeAt(0))
+  const url=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}))
+  const a=document.createElement('a')
+  a.href=url;a.download='knowledge-'+count+'.gwl'
+  a.click();setTimeout(()=>URL.revokeObjectURL(url),10000)
+  $('gwlMessage').textContent='已导出 '+count+' 个已分析片段。资料可能含剧透，分享前请核对授权。'
+ }catch(e){$('gwlMessage').textContent=e.message}
+})
 $('gwlRescue').onclick=()=>run('只读核对存档…',async()=>{
  resetGwl()
  const option=$('rescueWorld').selectedOptions[0]
@@ -831,6 +845,14 @@ $('gwlFile').onchange=()=>run('检查 GWL…',async()=>{
   })
   const result=await call({action:'gwl-preview',file:payload})
   imported={payload,result,game}
+  $('gwlWatch').hidden=result.kind==='knowledge'
+  if(result.kind==='knowledge'){
+   $('gwlInfo').textContent='游戏资料包 · '+result.count+' 个片段，'+result.notes+' 条笔记，'+result.profiles+' 个片段已完成人物分析。仅补充本机缺少的资料。'
+   $('gwlResume').hidden=false
+   $('gwlResume').textContent='导入游戏资料'
+   $('gwlReview').hidden=false
+   return
+  }
   const action=result.mode==='side'?'恢复临时插曲':'另存为新世界线'
   $('gwlInfo').textContent=result.title+' · '+(result.kind==='story'?'分享剧情':'私人存档')+' · 第 '+(result.cursor+1)+' 句。'+(result.reason||result.summary||'')
   $('gwlResume').hidden=!result.compatible
@@ -845,6 +867,14 @@ $('gwlWatch').onclick=()=>{
 }
 $('gwlResume').onclick=()=>run('正在导入 GWL…',async()=>{
  if(!imported||game!==imported.game){resetGwl();throw Error('游戏已切换，请重新打开 GWL。')}
+ if(imported.result.kind==='knowledge'){
+  if(!confirm('请仅导入可信来源的资料。资料将写入当前游戏的本机数据库，生成新剧情时相关内容可能提交给云端模型。'))return
+  const {added}=await call({action:'gwl-import',file:imported.payload})
+  resetGwl()
+  $('gwlMessage').textContent='已补充 '+added+' 个片段，保留已有资料。无需运行千问。'
+  await refresh()
+  return
+ }
  if(!confirm('仅导入可信的私人存档。导入不会覆盖旧记录，之后发送行动时，相关内容会提交给模型。'))return
  const opts=await call({action:'gwl-import',file:imported.payload})
  resetGwl()

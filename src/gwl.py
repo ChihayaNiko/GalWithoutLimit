@@ -65,7 +65,7 @@ def text(s, limit, public=False, label="文本"):
         )
 
 
-def file_content(data):
+def file_content(data, *, magic=b"", expanded=LIMIT):
     """Decode binary browser uploads while keeping the v1 text API intact."""
     if "file" not in data:
         return data.get("content")
@@ -76,15 +76,18 @@ def file_content(data):
     except (binascii.Error, ValueError) as exc:
         raise ValueError("GWL 文件传输编码无效。") from exc
     maximum("文件字节数", len(blob), LIMIT)
+    if magic:
+        check(blob.startswith(magic + b"\x1f\x8b"))
+        blob = blob[len(magic):]
     if blob.startswith(b"\x1f\x8b"):
         # One GZIP member only. Stop before materializing an oversized payload.
         stream = zlib.decompressobj(16 + zlib.MAX_WBITS)
         try:
-            blob = stream.decompress(blob, LIMIT + 1)
+            blob = stream.decompress(blob, expanded + 1)
         except zlib.error as exc:
             raise ValueError("GZIP 文件损坏或校验失败。") from exc
-        check(len(blob) <= LIMIT,
-              f"GWL 解压字节数超限，实际至少 {len(blob)}，上限 {LIMIT}。")
+        check(len(blob) <= expanded,
+              f"GWL 解压字节数超限，实际至少 {len(blob)}，上限 {expanded}。")
         check(stream.eof and not stream.unused_data,
               "GZIP 文件不完整或包含多余数据。")
     try:

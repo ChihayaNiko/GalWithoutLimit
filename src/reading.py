@@ -151,6 +151,13 @@ def handle(data, api_key=""):
     if action == "write" and "world" not in data:
         return write(data, api_key)
     book = game.book.copy() if game else {**library(), DEMO: OPENING}
+    if action in ("gwl-knowledge-export", "gwl-preview", "gwl-import"):
+        from . import gwl_knowledge
+        payload = data.get("file")
+        if action == "gwl-knowledge-export" or (
+            isinstance(payload, str) and payload.startswith(gwl_knowledge.PREFIX)
+        ):
+            return gwl_knowledge.handle(data, book, knowledge)
     if action in (
         "play-start",
         "play-turn",

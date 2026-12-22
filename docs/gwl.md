@@ -1,6 +1,15 @@
 # GWL v1 · 本地持久化与跨设备游玩
 
-## 如何使用
+## 免千问使用游戏资料包
+
+1. 制作者在已分析游戏的设备上选择对应游戏，点击「随身剧情 → 导出游戏资料包」。无需先生成插曲或后日谈。只导出已分析的片段，建议等人物档案也完成后再分享。
+2. 接收者按[轻量启动步骤](agent4-8.md#启动)安装 requirements-play.txt 并启动网页。无需下载千问权重或安装推理库。选择同版本原作，等待本机剧本扫描完成。
+3. 点击「打开 .gwl 文件」，核对片段、笔记和人物分析数量，再确认「导入游戏资料」。导入按场景核对脚本摘要，在当前游戏数据库中补充缺失项，保留已有记录。重新启动后仍可用。只从可信来源导入，包内摘要可能剧透，脚本匹配不能保证推断准确。
+4. 定位进度后即可离线查看已覆盖的笔记、人物档案和原文证据。生成新的即时插曲或后日谈仍需 DeepSeek，相关资料会发送给模型。本地千问深度整合仍为可选功能。旧存档没有这些资料，需要另行导入资料包。
+
+资料包使用 GWLK1 加换行作为文件头，后接单个 GZIP 压缩的 UTF-8 JSON 对象。压缩文件上限 4 MiB，解压上限 32 MiB。仅包含场景名、摘要指纹、片段位置、结构化笔记、人物观察和归纳结果等，不附带原作脚本文件、素材、模型、密钥、对话日志或个人存档。原文证据在本机按行号读取。旧版程序需要升级才能识别资料包。
+
+## 私人存档与分享剧情
 
 按照 [网页运行说明](agent4-8.md) 启动程序。用即时插曲或后日谈生成至少一轮，在播放器展开「导出 .gwl · 不含素材」。将下载文件复制到另一台设备，在该设备的本地网页点击「随身剧情 · 打开 .gwl 文件」。
 
@@ -45,13 +54,13 @@ GWL 是所选剧情的便携副本。不会持续同步设备，不复制整个�
 
 ## Agent 9 · Package Manager
 
-由 src/gwl.py 执行固定规则，agents/package-manager 固定版本、容量及回合协议。无需模型、外部 MCP 或代码执行权限。游戏接口 /api/reading 提供四项操作。
+由 src/gwl.py 执行固定规则，agents/package-manager 固定版本、容量及回合协议。无需模型、外部 MCP 或代码执行权限。游戏接口 /api/reading 提供以下操作。资料包另由 src/gwl_knowledge.py 处理，使用 gwl-knowledge-export 导出，复用预览和导入入口。
 
 1. gwl-rescue 以只读事务核对后日谈版本、连续日志和路线，校验已提交回合，仅供回放。
 2. gwl-export 读取指定版本的世界线或临时会话，按类型选取允许字段，重新校验后交给浏览器下载。
 3. gwl-preview 识别并解压文件后解析 UTF-8 JSON，拒绝未知版本、重复键、额外字段和越界游标。私人包逐轮验证发言、选项、事件引文、记忆回放与演出覆盖。对照本机各场景已读区间和内容摘要，忽略游戏安装目录。
 4. gwl-import 再次检查目标游戏，按已走路线建立线性剧情图。后日谈在本机另存，插曲只注册临时会话。分享版不得写入世界线。
 
-协议顶层为 format、version、kind、mode、title、source、turns、cursor。format 固定 gwl，version 固定整数 1。分享版的 source 只含 scene 和 summary，turns 是 speaker、text 对象列表。私人版的 source 保存 ranges、aliases、history，turns 为结构化回合。路线摘要用于校验原作兼容性，不能证明文件来源可信。
+私人存档和分享剧情的协议顶层为 format、version、kind、mode、title、source、turns、cursor。format 固定 gwl，version 固定整数 1。分享版的 source 只含 scene 和 summary，turns 是 speaker、text 对象列表。私人版的 source 保存 ranges、aliases、history，turns 为结构化回合。路线摘要用于校验原作兼容性，不能证明文件来源可信。
 
-回归测试使用 `runs/play-venv/bin/python -m unittest test.test_gwl`。
+回归测试使用 `runs/play-venv/bin/python -m unittest test.test_gwl test.test_gwl_knowledge`。

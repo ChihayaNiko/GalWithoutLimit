@@ -6,7 +6,8 @@
   "operations": [
     "gwl-preview",
     "gwl-import",
-    "gwl-export"
+    "gwl-export",
+    "gwl-knowledge-export"
   ],
   "limits": {
     "save": 4194304,
