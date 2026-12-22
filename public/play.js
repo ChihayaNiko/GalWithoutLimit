@@ -1,4 +1,4 @@
-import {localStage} from './stage-media.js'
+import {localStage,localVoice} from './stage-media.js'
 // The server owns the path, actor permissions and all committed scene data.
 export function theatre(call,afterClose){
  const $=id=>document.getElementById(id)
@@ -6,6 +6,8 @@ export function theatre(call,afterClose){
  const urls=new Map()
  let turnNumber=0
  const local=localStage(call,renderMedia,$('mediaStatus'))
+ const voice=localVoice(call,$('stageVoice'),$('voiceStatus'))
+ $('voiceLanguage').onchange=renderMedia
  $('autoMedia').onchange=renderMedia
  let readonly,rescue,ref,mode,scene,roster,brief,frames=[],at=0,pending=false,timer
  let lastPosition,queued=Promise.resolve(),ticket
@@ -34,6 +36,7 @@ export function theatre(call,afterClose){
   })
  }
  function release(){
+  voice.reset()
   local.reset()
   music.pause();music.removeAttribute('src')
   for(const url of urls.values())URL.revokeObjectURL(url)
@@ -122,6 +125,7 @@ export function theatre(call,afterClose){
  function renderMedia(){
   const f=current()
   const request=!readonly&&ref&&f&&$('autoMedia').checked?{...ref,back:turnNumber-f.turn}:null
+  voice.update(f,!readonly&&ref&&f?{...ref,back:turnNumber-f.turn}:null,$('voiceLanguage').value)
   local.update(f,request)
   asset($('stageBg'),urls.get(f?.scene)||local.background())
   characters(f)
@@ -161,7 +165,10 @@ export function theatre(call,afterClose){
   }
   if(last&&scene?.end)$('stageCount').textContent+=' · 本篇完'
   if(f&&!last&&$('stageAuto').checked&&!pending)
-   timer=setTimeout(()=>{at++;paint()},Math.max(1200,Array.from(f.text).length*Number($('pace').value))+(f.pause||0))
+   timer=setTimeout(function advance(){
+    if(voice.busy()){timer=setTimeout(advance,200);return}
+    at++;paint()
+   },Math.max(1200,Array.from(f.text).length*Number($('pace').value))+(f.pause||0))
  }
  $('stageFiles').onchange=()=>loadFiles(Array.from($('stageFiles').files))
  function loadFiles(files){
@@ -209,6 +216,7 @@ export function theatre(call,afterClose){
    if(document.fullscreenElement===dialog.parentElement)await document.exitFullscreen().catch(()=>{})
    dialog.classList.remove('expanded')
    $('fullscreen').textContent='全屏'
+   $('voiceLanguage').value=''
    release();dialog.close();pending=false
    if(!readonly&&mode==='after')await afterClose(ref.world,roster[0])
   }
@@ -240,6 +248,7 @@ export function theatre(call,afterClose){
   $('gwlTitle').value=opts.title||''
   $('gwlSummary').value=''
   ref=opts.ref;mode=opts.mode;roster=opts.actors;brief=opts.brief||''
+  voice.reset()
   local.reset();turnNumber=0;scene=null;frames=[];at=0
   for(const turn of opts.turns||[])add(turn)
   at=opts.cursor??Math.max(0,frames.length-1)

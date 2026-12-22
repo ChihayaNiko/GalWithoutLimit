@@ -74,3 +74,42 @@ export function localStage(call, render, status) {
  }
  return {update,reset,sprite,sound,background:()=>clip(active?.plan?.background),music:()=>clip(active?.plan?.bgm)}
 }
+
+// Dialogue has its own channel. A slow synthesis may finish after a page turn.
+export function localVoice(call,audio,status){
+ let key='', token=0, url, waiting=false
+ function reset(){
+  token++
+  key=''
+  waiting=false
+  audio.pause()
+  audio.removeAttribute('src')
+  audio.hidden=true
+  if(url)URL.revokeObjectURL(url)
+  url=null
+  status.textContent=''
+ }
+ function update(frame,request,language){
+  const next=request&&language&&frame&&frame.speaker!=='旁白'
+   ?JSON.stringify([request,frame.line,language]):''
+  if(next===key)return
+  reset()
+  if(!next)return
+  key=next
+  const generation=token
+  waiting=true
+  status.textContent='正在准备本地配音…'
+  call({...request,action:'play-voice',line:frame.line,language}).then(async blob=>{
+   if(generation!==token)return
+   audio.src=url=URL.createObjectURL(blob)
+   audio.hidden=false
+   status.textContent=''
+   try{await audio.play()}catch{
+    if(generation===token)status.textContent='请点击语音播放器播放本句。'
+   }
+  }).catch(error=>{
+   if(generation===token)status.textContent=error.message||'本句暂无配音。'
+  }).finally(()=>{if(generation===token)waiting=false})
+ }
+ return {reset,update,busy:()=>waiting||!!url&&!audio.paused&&!audio.ended}
+}

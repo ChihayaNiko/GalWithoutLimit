@@ -93,7 +93,7 @@ def handle(data, book, knowledge, folder, index, api_key, game=None):
     if "session" in data and (not clean(token) or "world" in data):
         raise ValueError("插曲引用无效。")
     key = token or (scope, str(data.get("world")))
-    media = action in ("play-media", "play-asset")
+    media = action in ("play-media", "play-asset", "play-voice")
     with _guard:
         if not media and key in _running:
             raise ValueError("此存档正在生成，请稍候。")

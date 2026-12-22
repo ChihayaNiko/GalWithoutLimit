@@ -127,6 +127,9 @@ def handle(game, w, data, count):
     if not turn.get("presentation"):
         raise ValueError("本回合没有演出")
     try:
+        if data["action"] == "play-voice":
+            from .voice import render
+            return render(game, w, turn, data)
         plan = resolve(game, w, turn)
         plan.pop("hashes", None)
         if data["action"] == "play-media":

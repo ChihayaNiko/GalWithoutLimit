@@ -135,3 +135,5 @@ python -X utf8 -c "from src.local_qwen import ask; print(ask('只回答你好'))
 - 分支数据按游戏、路线、场景、行号、人物与会话隔离，存放在本机数据库，共享相同的历史节点。清除当前存档会清空该位置的全部分支。未迁移的旧浏览器数据请先在原页面打开。
 
 本地 /api/reading 新增 decide（独立行动）、review（审查和事件）、evolution（分支状态重建）。ledger 为按轮次排序的事件数组列表，actors 为本轮参与人物，plans 为核对后的行动意向。旧版 write 接口仍只负责生成草稿。前端负责串联审查和入档，直接调用 write 不会更新状态。
+
+本地角色配音支持中文和日语，详见[语音模型安装与自检](docs/voice.md)。

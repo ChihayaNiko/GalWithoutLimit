@@ -104,7 +104,7 @@ class GameHandler(BaseHTTPRequestHandler):
             if path == "/api/reading":
                 from src.reading import handle
                 result = handle(data, self.harness.api_key)
-                if data.get("action") == "play-asset":
+                if data.get("action") in ("play-asset", "play-voice"):
                     return self.reply(200, *result)
                 return self.reply_json(200, result)
             if path == "/api/export":

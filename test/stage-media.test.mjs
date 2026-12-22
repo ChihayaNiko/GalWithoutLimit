@@ -53,3 +53,26 @@ test('deduplicate downloads, revoke blobs and ignore unsupported roles',async t=
  media.reset()
  await assert.rejects(fetch(url))
 })
+
+test('voice ignores a late line and stops on exit',async t=>{
+ const {localVoice}=await import('../public/stage-media.js')
+ const queue=[], audio={pause(){},removeAttribute(){this.src=''},async play(){}}
+ const voice=localVoice(req=>new Promise(resolve=>queue.push({req,resolve})),audio,{})
+ const req={back:0,revision:1}
+ const frame={line:1,speaker:'甲'}
+ voice.update(frame,req,'ja')
+ voice.update(frame,req,'ja')
+ voice.update({line:2,speaker:'乙'},req,'zh')
+ assert.equal(queue.length,2)
+ assert.equal(queue[0].req.language,'ja')
+ queue[0].resolve(new Blob(['late']))
+ await tick()
+ assert.ok(!audio.src)
+ queue[1].resolve(new Blob(['current']))
+ await tick()
+ assert.ok(audio.src.startsWith('blob:'))
+ voice.reset()
+ assert.ok(!audio.src)
+ voice.update({line:3,speaker:'旁白'},req,'ja')
+ assert.equal(queue.length,2)
+})

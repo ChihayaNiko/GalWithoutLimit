@@ -167,6 +167,7 @@ def handle(data, api_key=""):
         "play-turn",
         "play-media",
         "play-asset",
+        "play-voice",
         "play-close",
         "gwl-export",
         "gwl-preview",

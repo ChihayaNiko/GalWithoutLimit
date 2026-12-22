@@ -122,6 +122,9 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 </details>
 <details><summary>本地演出素材 · 可选</summary>
 <label><input type="checkbox" checked id="autoMedia"> 自动匹配本地素材</label>
+<label>本地角色配音 <select id="voiceLanguage"><option value="">关闭</option><option value="zh">中文</option><option value="ja">日语</option></select></label>
+<small>仅用于获授权的角色录音。按当前台词合成，不翻译文本。原句优先播放原声。</small>
+<small id="voiceStatus" role="status"></small><audio id="stageVoice" controls hidden></audio><br>
 <small id="mediaStatus" role="status"></small><br>
 <small>仅在本页读取。背景用场景名，人物图用人物名或「人物名-表情」，音乐用 bgm-calm、bgm-rain、bgm-night 或 bgm-warm，音效用 se-标签。支持 PNG、JPEG、WebP、MP3、OGG 和 WAV。</small>
 <input type="file" multiple id="stageFiles" accept="image/png,image/jpeg,image/webp,audio/*"></details>
@@ -342,7 +345,7 @@ let session='',evidence=[],memory='',latest,enabled
 const slot=()=>world?'gal.world.'+JSON.stringify(pos()):'gal.reader.v2.'+JSON.stringify(session?{...pos(),session}:pos())
 async function call(body){
  const res=await fetch('/api/reading',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({game,...body})})
- if(body.action==='play-asset'&&res.ok)return res.blob()
+ if(['play-asset','play-voice'].includes(body.action)&&res.ok)return res.blob()
  const data=await res.json()
  if(!res.ok)throw Error(data.error)
  return data
