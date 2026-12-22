@@ -136,6 +136,7 @@ class Library:
         if mode not in ("index", "cache", "full"):
             raise ValueError("无效缓存模式")
         stats = {"count": 0, "skipped": 0, "protected": 0, "unresolved": 0, "linked": 0}
+        scripts = {}
         refs = []
         lookup = defaultdict(set)
         records = {}
@@ -148,7 +149,11 @@ class Library:
                 ).encode()
             )
             settings = dict(db.execute("SELECT key,value FROM settings"))
-            if mode != "full" and settings.get("manifest") == manifest:
+            if (
+                mode != "full"
+                and "scripts" in settings
+                and settings.get("manifest") == manifest
+            ):
                 db.execute("UPDATE settings SET value=? WHERE key='mode'", (mode,))
                 return json.loads(settings["stats"])
             old = {
@@ -164,9 +169,20 @@ class Library:
                         ext = PurePosixPath(name).suffix.lower()
                         if ext in (".ks", ".rpy"):
                             try:
+                                text = decode_text(raw, None)
+                                lines = [
+                                    row
+                                    for row in rules.parse(text, ext)
+                                    if len(row[1]) <= 2000
+                                ]
+                                scripts[key] = [
+                                    source,
+                                    version,
+                                    digest(json.dumps(lines).encode()),
+                                ]
                                 refs.extend(
                                     (key, *cue)
-                                    for cue in rules.cues(decode_text(raw, None), ext)
+                                    for cue in rules.cues(text, ext, lines=lines)
                                 )
                             except UnicodeError:
                                 stats["skipped"] += 1
@@ -278,6 +294,10 @@ class Library:
             db.executemany(
                 "INSERT OR REPLACE INTO settings VALUES(?,?)",
                 [("manifest", manifest), ("stats", json.dumps(stats))],
+            )
+            db.execute(
+                "INSERT OR REPLACE INTO settings VALUES('scripts',?)",
+                (json.dumps(scripts),),
             )
             return stats
 
@@ -428,6 +448,10 @@ def handle(game, data):
     kind = data.get("kind")
     if kind is not None and not isinstance(kind, str):
         raise ValueError("无效素材类型")
+    if action == "asset-plan":
+        from .asset_agent import plan
+
+        return plan(game, data)
     if action == "asset-scan":
         if not game.root.is_dir():
             raise ValueError("原游戏目录不可用")

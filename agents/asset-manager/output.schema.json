@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "kind",
+    "decision",
+    "score",
+    "asset_id"
+  ],
+  "properties": {
+    "kind": {
+      "enum": [
+        "sprite",
+        "background",
+        "cg",
+        "voice",
+        "se",
+        "bgm"
+      ]
+    },
+    "decision": {
+      "enum": [
+        "reuse",
+        "fallback",
+        "generate"
+      ]
+    },
+    "score": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "asset_id": {}
+  },
+  "if": {
+    "properties": {
+      "decision": {
+        "const": "generate"
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "asset_id": {
+        "type": "null"
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "asset_id": {
+        "type": "string",
+        "pattern": "^[a-f0-9]{64}$"
+      }
+    }
+  }
+}

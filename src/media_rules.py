@@ -139,7 +139,7 @@ def classify(path):
     return "audio"
 
 
-def cues(text, ext):
+def cues(text, ext, *, lines=None):
     """Attach commands to the next parsed dialogue, without executing script code."""
     aliases = {}
     if ext == ".rpy":
@@ -147,7 +147,8 @@ def cues(text, ext):
             r"""(?m)^\s*image\s+([^=\n]+?)\s*=\s*["']([^"']+)["']""", text
         ):
             aliases[key] = val
-    lines = [row for row in parse(text, ext) if len(row[1]) <= 2000]
+    if lines is None:
+        lines = [row for row in parse(text, ext) if len(row[1]) <= 2000]
     n = 0
     pending = []
     for raw in text.splitlines():

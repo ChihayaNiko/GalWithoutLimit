@@ -44,6 +44,46 @@ KS 与 Ren’Py 的常见静态指令关联到下一句对白，场景名、行�
 
 可用类别为 sprite、background、cg、bgm、se、voice。未分类的 image 和 audio 需要先标注。标签支持 character、expression、pose、outfit、location、time、weather、season、mood、effect、tags。评分是已请求字段的加权命中比例，只反映标签和文件名匹配程度。人物须命中身份，已标注的地点和服装冲突时排除。CG 须唯一对应指定场景与行号，语音另须匹配说话人。仅在回放对应原句时使用此语音查询，不能拿原剧情位置代替新对白的文本核对。调用方负责确认已解锁的剧情范围。
 
-默认直接复用和降级阈值分别为立绘 0.92/0.75、背景 0.85/0.65、BGM 0.80/0.60、音效 0.85/0.65。CG 与语音只接受唯一精确关联。reuse 表示可复用，fallback 表示降级候选，generate 表示缺少合适的素材，不调用生成模型。阈值尚未用真实游戏校准。播放器、Agent 及 GWL 集成属于后续阶段。
+默认直接复用和降级阈值分别为立绘 0.92/0.75、背景 0.85/0.65、BGM 0.80/0.60、音效 0.85/0.65。CG 与语音只接受唯一精确关联。reuse 表示可复用，fallback 表示降级候选，generate 表示缺少合适的素材，不调用生成模型。阈值尚未用真实游戏校准。Agent 8、播放器及 GWL 集成属于后续阶段。
 
 运行 `python -m unittest test.test_media` 验证模拟素材库。
+
+## Agent 10 · 本地素材管理
+
+通过本机网页服务向 `/api/reading` 发送 `asset-plan`。先登记游戏并扫描素材。旧版素材库第一次使用前需再运行一次 `asset-scan`，补齐剧本来源和对白摘要。Agent 10 不修改素材库、世界线或 GWL，不启动生成任务，不需要模型或密钥。
+
+```json
+{
+  "action": "asset-plan",
+  "game": "替换为游戏ID",
+  "scene": "data.xp3!/chapter.ks",
+  "lower": 1,
+  "line": 12,
+  "requests": [
+    {"kind":"background","query":{"location":"school","time":"sunset"}},
+    {"kind":"sprite","query":{"character":"林","expression":"微笑"}},
+    {"kind":"bgm","query":{"mood":"calm"}},
+    {"kind":"se","query":{"effect":"door"}},
+    {"kind":"voice"}
+  ]
+}
+```
+
+每批 1 至 16 项。结果与请求同序，每项返回 kind、decision、score 和 asset_id。reuse 可直接复用，fallback 是降级候选，generate 表示素材缺口且 asset_id 为空。响应附带配置版本 revision 与本次使用的技能列表 skills。status 为 unindexed 时需先建库，rescan 表示索引缺少来源信息或检测到变更，建议重新扫描游戏和素材后重试。先处理状态，再判断素材缺口。
+
+本地调用者指定单一场景的已读区间，lower 默认 1，line 是包含在内的截止行。仅检索该区间有脚本记录的资产。没有关联的素材仍可从管理接口查看。这个接口不验证玩家实际进度，未来接入世界线时应由宿主从可信存档计算区间，禁止让模型自行设置。原句回放才使用 `{"kind":"voice","original":true,"speaker":"林","text":"你好"}`。必须与当前行的说话人及文本完全相符。事件画面同样要求 original 为真且当前行关联唯一。新对白和新事件默认不复用这两类素材。
+
+### 进程内 MCP
+
+宿主用 `asset_agent.scope(game, scene, line, lower)` 建立只读快照，再用 `asset_agent.server_for(view, allowed)` 从固定工具集合中选择本次允许的操作。工具不能更改当前游戏、场景和行号。搜索和列表每次最多返回六条。技能文件参与版本计算与工具分组，具体规则由本地代码执行。
+
+| 技能 | 工具 |
+|---|---|
+| asset-retrieval | asset.search、asset.inspect、asset.get_scene_assets |
+| reuse-decision | asset.evaluate_match |
+| sprite-analysis | asset.get_sprite、asset.get_variants |
+| background-analysis | asset.get_background、asset.get_cg |
+| audio-analysis | asset.get_bgm、asset.get_sfx |
+| voice-alignment | asset.get_voice |
+
+运行 `python -m unittest test.test_asset_agent test.test_media` 测试本地素材库与 MCP 协议。当前不自动驱动播放器。
