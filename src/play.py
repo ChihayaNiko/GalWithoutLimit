@@ -56,6 +56,7 @@ def register(scope, w, revision):
     token = secrets.token_urlsafe(24)
     # Freeze the visited ranges and detach all extension history from the source save.
     w = copy(w)
+    w.temporary = True
     w.turns = list(w.turns)
     w.ledger = list(w.ledger)
     with _guard:
@@ -113,6 +114,13 @@ def handle(data, book, knowledge, folder, index, api_key):
             raise ValueError("请配置 DeepSeek 并确认发送本轮资料。")
         _running.add(key)
     try:
+        receipt = None
+        if action == "play-turn" and not session and "requestId" in data:
+            from .storage import retry
+
+            receipt, previous = retry(folder, data)
+            if previous:
+                return previous
         if action == "gwl-export" and not session and "world" in data:
             from .gwl import rescue
 
@@ -141,7 +149,7 @@ def handle(data, book, knowledge, folder, index, api_key):
                 ref = dict(session=token, revision=session.rev)
         else:
             # Revision-checked append remains the only write to persistent play history.
-            ref = w.append(dict(turn=turn), index)
+            ref = w.append(dict(turn=turn), index, receipt=receipt)
         return dict(turn=turn, ref=ref)
     finally:
         with _guard:
@@ -256,7 +264,9 @@ def generate(w, knowledge, mode, data, client):
         raise ValueError("本轮未执行：" + ruling["reason"])
     base["attempt"] = ruling["intent"]
     plan = agent("narrative-director", base)
-    states = replay(w.ledger, wish)["states"]
+    states = (w.replay(wish) if isinstance(w, World) else replay(w.ledger, wish))[
+        "states"
+    ]
     cards, gates, plans = {}, {}, {}
 
     def simulate(name):
@@ -331,7 +341,10 @@ def generate(w, knowledge, mode, data, client):
         unlock(gate, e["name"], [e])
         if not gate.safe(e["text"] + e.get("topic", "")):
             raise ValueError("新记忆涉及人物未知信息。")
-    replay([*w.ledger, events])
+    if isinstance(w, World):
+        w.replay(extra=events)
+    else:
+        replay([*w.ledger, events])
     stage = agent(
         "presentation-director",
         draft,

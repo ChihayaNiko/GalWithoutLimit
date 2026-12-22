@@ -21,7 +21,12 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <section><div class="row"><label>我的游戏 <select id="games"></select></label><button id="rescan">重新扫描</button></div>
 <p><button id="exe" class="primary">添加游戏 EXE</button> <button id="folder">仅导入剧本目录</button></p>
 <small>选择实际显示游戏窗口的程序，不会启动它。登记后自动扫描所在目录，游戏运行时识别窗口对白。两种模式均扫描可读剧本和 XP3 内的文本。目录模式不观察窗口。</small>
-<div id="report"></div></section>
+<div id="report"></div>
+<details id="storagePanel"><summary>本地存储与备份</summary>
+<p>备份包含本游戏的全部世界线、已同步草稿、路线和 OCR 记录，不含素材或模型。恢复操作写入新目录。</p>
+<div class="row"><button id="storageBackup">创建本地备份</button><button id="relinkGame">重新关联安装位置</button></div>
+<small id="backupResult" style="overflow-wrap:anywhere" role="status"></small></details>
+<div id="storageError" role="alert"></div></section>
 <section id="gwlBox">
 <div class="row"><h2>随身剧情 · GWL</h2><button id="gwlOpen">打开 .gwl 文件</button></div>
 <input hidden id="gwlFile" type="file" accept=".gwl">
@@ -117,7 +122,7 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <button id="addScene">追加当前场景至已读行</button>
 <textarea id="routeScenes" rows="4" aria-label="路线场景"></textarea>
 <label>别名（每行一个，格式为 别名=本名）<textarea id="aliases" rows="3" placeholder="小夏=林夏"></textarea></label>
-<small>请只合并已确认的身份。单场景模式不使用这些设置。路线和别名按游戏保存在本浏览器，修改后独立保存续写进度。</small>
+<small>请只合并已确认的身份。单场景模式不使用这些设置。路线和别名按游戏保存在本机数据库，修改后独立保存续写进度。</small>
 <div class="row"><button id="applyRoute" class="primary">保存并应用</button><button id="deleteRoute">删除所选路线配置</button></div>
 </details></section>
 <details id="locateFile"><summary>根据游戏观察记录定位</summary><input id="file" type="file" accept=".json"><small>选择观察器生成的 timeline.json，仅在本机匹配。</small></details>
@@ -168,6 +173,7 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <div class="row"><button id="go" class="primary">发送并生成后续</button><button id="clear">清除当前存档</button></div></section></div>
 <div id="status" role="status"></div>
 <script type="module">
+import {editorStorage} from './storage.js'
 import {theatre} from './play.js'
 import {linearGraph,displayWorld} from './worldlines.js'
 import {decode,encode,fork,timeline} from './evolution.js'
@@ -176,8 +182,19 @@ const scene=$('scene'),line=$('line'),who=$('who'),brief=$('brief'),wish=$('wish
 let game='',info,turns=[],index=0,busy=false,ready=false
 const status=s=>$('status').textContent=s
 let routes=[],route=null,world=null,preview=null
+const disk=editorStorage(call,()=>game,message=>$('storageError').textContent=message)
+window.addEventListener('beforeunload',e=>{if(disk.pending()){e.preventDefault();e.returnValue=''}})
+$('storageBackup').onclick=()=>run('正在备份…',async()=>{
+ await disk.flush()
+ const result=await call({action:'storage-backup'})
+ $('backupResult').textContent='已校验备份 · '+result.path
+})
+$('relinkGame').onclick=()=>run('核对游戏目录…',async()=>{
+ const result=await call({action:'relink'})
+ if(result.game)await loadGame(result.game)
+})
 function showRoutes(selected){
- routes=JSON.parse(localStorage.getItem('gal.routes.'+game)||'[]')
+ routes=JSON.parse(disk.get('gal.routes.'+game)||'[]')
  route=routes.find(r=>r.name===selected)||null
  $('route').replaceChildren(new Option('仅当前场景',''),...routes.map(r=>new Option(r.name,r.name)))
  $('route').value=route?.name||''
@@ -218,12 +235,12 @@ $('applyRoute').onclick=()=>run('保存路线…',async()=>{
  }
  const draft={name,scenes,limits,aliases}
  await call({...pos(),route:draft})
- localStorage.setItem('gal.routes.'+game,JSON.stringify([...routes.filter(r=>r.name!==name),draft]))
+ await disk.set('gal.routes.'+game,JSON.stringify([...routes.filter(r=>r.name!==name),draft]))
  showRoutes(name);await read(who.value)
 })
 $('deleteRoute').onclick=()=>run('移除配置…',async()=>{
  if(!route||!confirm('删除路线配置？原文与档案仍保留。'))return
- localStorage.setItem('gal.routes.'+game,JSON.stringify(routes.filter(r=>r!==route)))
+ await disk.set('gal.routes.'+game,JSON.stringify(routes.filter(r=>r!==route)))
  showRoutes('');await read()
 })
 const ref=()=>({world:world.world,revision:world.revision})
@@ -254,7 +271,17 @@ async function run(message,fn){
 }
 const actors=()=>[who.value,...Array.from($('actors').selectedOptions,o=>o.value)]
 const ledger=()=>turns.map(t=>t.events||[])
+let draftTimer
+for(const field of [brief,wish,$('plans'),$('draft')]){
+ field.addEventListener('input',()=>{
+  if(field===$('draft'))draftMeta=null
+  clearTimeout(draftTimer)
+  const owner=slot()
+  draftTimer=setTimeout(()=>{if(ready&&slot()===owner)save()},400)
+ })
+}
 function save(){
+ clearTimeout(draftTimer)
  if(!ready||!store)return
  const current=store.branches[store.active]
  Object.assign(current,{brief:brief.value,turns,index,evidence,memory,wish:wish.value,actors:actors(),
@@ -262,12 +289,12 @@ function save(){
  try{
   if(world){
    const {turns:ignored,...fields}=current
-   localStorage.setItem(slot(),JSON.stringify(fields))
+   disk.set(slot(),JSON.stringify(fields))
    return
   }
-  localStorage.setItem(slot(),encode(store))
-  localStorage.setItem('gal.reader.last'+game,JSON.stringify(session?{...pos(),session}:pos()))
- }catch{throw Error('浏览器无法保存进度，请保留当前页面。')}
+  disk.set(slot(),encode(store))
+  disk.set('gal.reader.last'+game,JSON.stringify(session?{...pos(),session}:pos()))
+ }catch{throw Error('无法保存本机进度，请保留当前页面。')}
 }
 async function showTimeline(){
  const rev=++revision
@@ -290,7 +317,7 @@ function updateBranches(){
 }
 function restore(){
  $('stateName').replaceChildren();$('track').replaceChildren()
- store=decode(localStorage.getItem(slot()))
+ store=decode(disk.get(slot()))
  const data=store.branches[store.active]
  if(world)data.turns=world.turns
  resetPreview()
@@ -304,7 +331,7 @@ function restore(){
 }
 function switchBranch(i){
  store.active=i
- localStorage.setItem(slot(),encode(store))
+ disk.set(slot(),encode(store))
  restore();save()
 }
 $('branch').onchange=()=>run('读取分支…',async()=>{const i=Number($('branch').value);save();switchBranch(i)})
@@ -349,6 +376,7 @@ async function read(person,source=""){
  who.replaceChildren(...(data.cast.length?data.cast:['旁白']).map(x=>new Option(x,x)))
  if(data.cast.includes(person))who.value=person
  $('lookup').hidden=!world&&scene.value===info.demo
+ await disk.load(slot())
  ready=true;restore()
  const initial=world?.turns.at(-1)?.actors||[who.value,...data.cast.filter(x=>x!==who.value).slice(0,1)]
  $('playCast').replaceChildren(...data.cast.map(x=>new Option(x,x,false,initial.includes(x))))
@@ -363,7 +391,7 @@ $('search').onclick=()=>run('检索中…',async()=>{
 scene.onchange=()=>run('定位中…',async()=>{line.value=scene.value===info.demo?info.scenes[scene.value]:1;await read()})
 line.oninput=invalidate
 $('read').onclick=()=>run('定位中…',()=>read())
-who.onchange=()=>{restore();clearPortrait();showPortrait().catch(e=>status(e.message))}
+who.onchange=()=>run('载入人物草稿…',async()=>{await disk.load(slot());restore();clearPortrait();await showPortrait()})
 $('file').onchange=e=>run('匹配中…',async()=>{
  const hit=await call({timeline:JSON.parse(await e.target.files[0].text())})
  scene.value=hit.key;line.value=hit.n;await read()
@@ -578,7 +606,7 @@ $('undo').onclick=()=>run('回退一轮…',async()=>{
  split(turns.length-1,'回退 '+new Date().toLocaleString()+' #'+store.branches.length)
  wish.value=previous.wish;save()
 })
-$('clear').onclick=()=>{if(confirm('清除这个人物在当前行的所有分支、草稿和摘要？')){localStorage.removeItem(slot());restore()}}
+$('clear').onclick=()=>{if(confirm('清除这个人物在当前行的所有分支、草稿和摘要？')){disk.set(slot(),'');restore()}}
 function resetPreview(){
  preview=null;$('previewText').textContent='';$('previewBox').hidden=true
  $('go').textContent=world?'核对记忆并准备发送':'发送并生成后续'
@@ -632,12 +660,13 @@ async function openWorld(id,person){
  const selected=await listWorlds(id)
  if(!selected)throw Error('找不到存档，请重新选择。')
  const token={world:id,revision:selected.revision}
- const snapshot=await call({...token,action:'world-open'})
+ const snapshot=await call({...token,action:'world-open',compact:true})
+ for(const turn of snapshot.turns)turn.paragraphs??=turn.lines.map(x=>x.speaker+'：'+x.text)
+ await disk.set('gal.activeWorld.'+game,id)
  world={...token,...snapshot}
  showRoutes('');displayWorld(world)
- localStorage.setItem('gal.activeWorld.'+game,id)
  scene.value=world.key;line.value=world.n
- await read(person)
+ await read(person||world.editorPerson)
 }
 async function branchWorld(at,name){
  const next=await call({...ref(),action:'world-fork',at,name})
@@ -658,7 +687,7 @@ $('advance').onclick=()=>run('记录进度…',()=>advanceWorld({end:Number($('w
 $('chooseEdge').onclick=()=>run('记录选择…',()=>advanceWorld({edge:$('worldEdge').value}))
 $('forkWorld').onclick=()=>run('从此前进度分支…',()=>branchWorld(Number($('worldAt').value),$('newName').value.trim()))
 $('deleteWorld').onclick=()=>run('删除世界线…',async()=>{
- if(!confirm('删除此世界线及其已入档内容？已分出的其他存档保留。'))return
+ if(!confirm('删除前会在本机保留备份，其他分支不受影响。确认删除此世界线？'))return
  await call({...ref(),action:'world-delete'})
  for(const key of Object.keys(localStorage))if(key.startsWith('gal.world.')&&key.includes(world.world))localStorage.removeItem(key)
  localStorage.removeItem('gal.activeWorld.'+game)
@@ -666,7 +695,7 @@ $('deleteWorld').onclick=()=>run('删除世界线…',async()=>{
 })
 $('reloadWorld').onclick=$('world').onchange=()=>run('读取存档…',async()=>{
  if($('world').value)return openWorld($('world').value)
- localStorage.removeItem('gal.activeWorld.'+game)
+ await disk.set('gal.activeWorld.'+game,'')
  await loadGame(game)
 })
 async function loadGame(id){
@@ -677,17 +706,20 @@ async function loadGame(id){
  $('games').replaceChildren(...Object.entries(games).map(([k,v])=>new Option(v,k)))
  $('games').value=game
  $('rescan').hidden=!game
+ $('relinkGame').hidden=!game
+ $('backupResult').textContent=''
+ await disk.load('gal.routes.'+game)
  localStorage.setItem('gal.selected',game)
  invalidate()
  info=await call({})
  scene.replaceChildren(...Object.keys(info.scenes).map(k=>new Option(k,k)))
- const last=JSON.parse(localStorage.getItem('gal.reader.last'+game)||'{}')
+ const last=JSON.parse(await disk.load('gal.reader.last'+game)||'{}')
  showRoutes(last.route?.name)
  line.value=1
  if(info.scenes[last.key]>=last.n){scene.value=last.key;line.value=last.n}
  else if(scene.value===info.demo)line.value=info.scenes[scene.value]
- const saved=localStorage.getItem('gal.activeWorld.'+game)
- if(await listWorlds(saved))await openWorld(saved,last.who)
+ const saved=await disk.load('gal.activeWorld.'+game)
+ if(await listWorlds(saved))await openWorld(saved)
  else if(scene.value)await read(last.who,last.session)
  else $('work').textContent='等待剧本或游戏对白'
  await refresh()
@@ -818,7 +850,7 @@ async function launchPlay(mode,request='',summary=''){
  const roster=Array.from($('playCast').selectedOptions,o=>o.value)
  if(!roster.length||roster.length>3)throw Error('请先选择 1–3 位同场人物。')
  const token=mode==='side'?await call({action:'play-start',...(world?ref():{key:scene.value,n:Number(line.value),route})}):ref()
- openTheatre({mode,actors:roster,ref:token,wish:request,brief:summary,turns:mode==='after'?world.turns:[]})
+ openTheatre({mode,cursor:mode==='after'?world.cursor:null,actors:roster,ref:token,wish:request,brief:summary,turns:mode==='after'?world.turns:[]})
 }
 $('sideStart').onclick=()=>run('准备临时插曲…',()=>launchPlay('side'))
 $('continueAfter').onclick=()=>run('打开后日谈…',()=>launchPlay('after','',world.turns.length?'':brief.value))

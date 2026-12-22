@@ -51,14 +51,18 @@ def event(raw, actors=None, paragraphs=None):
     return result
 
 
-def replay(ledger, query=""):
+def replay(ledger, query="", *, initial=None, checkpoint=None):
     """Fold immutable per-turn evidence. Scores are changes from source, not absolute ratings."""
     if not isinstance(ledger, list) or not isinstance(query, str):
         raise ValueError("分支记录格式错误。")
-    states = {}
-    tendencies = defaultdict(dict)
-    tracks = {}
-    for turn, entries in enumerate(ledger, 1):
+    seed = initial or {}
+    start = seed.get("turns", 0)
+    states = seed.get("states", {})
+    tendencies = defaultdict(
+        dict, {(a, b): v for a, b, v in seed.get("tendencies", [])}
+    )
+    tracks = {(a, b, k): v for a, b, k, v in seed.get("tracks", [])}
+    for turn, entries in enumerate(ledger[start:], start + 1):
         if not isinstance(entries, list) or len(entries) > 20:
             raise ValueError("每轮最多 20 条事件。")
         changed = set()
@@ -114,6 +118,16 @@ def replay(ledger, query=""):
                     state["traits"][topic] = dict(row, support=support)
             else:
                 state["memory"].append(row)
+        if checkpoint and turn == len(ledger) // 50 * 50:
+            # Capture before query-specific fading, including evidence for stable traits.
+            checkpoint(
+                dict(
+                    turns=turn,
+                    states=states,
+                    tendencies=[[a, b, v] for (a, b), v in tendencies.items()],
+                    tracks=[[a, b, k, v] for (a, b, k), v in tracks.items()],
+                )
+            )
     cue = compact(query)
     for state in states.values():
         if state["emotion"] and len(ledger) - state["emotion"]["turn"] > 1:

@@ -4,7 +4,19 @@ export function theatre(call,afterClose){
  const dialog=$('theatre'), form=$('stageForm'), music=$('stageMusic')
  const urls=new Map()
  let readonly,rescue,ref,mode,scene,roster,brief,frames=[],at=0,pending=false,timer
+ let lastPosition,queued=Promise.resolve(),ticket
  const current=()=>frames[at]
+ function remember(){
+  if(readonly||mode!=='after'||!current()||pending)return
+  const key=ref.revision+'/'+at
+  if(key===lastPosition)return
+  lastPosition=key
+  const payload={...ref,action:'reading-position',cursor:at}
+  queued=queued.then(()=>call(payload)).catch(e=>{
+   lastPosition=null
+   $('stageNotice').textContent='阅读位置保存失败 · '+e.message
+  })
+ }
  function release(){
   music.pause();music.removeAttribute('src')
   for(const url of urls.values())URL.revokeObjectURL(url)
@@ -24,6 +36,7 @@ export function theatre(call,afterClose){
  }
  function paint(){
   clearTimeout(timer)
+  remember()
   const f=current(), last=at===frames.length-1
   $('stage').dataset.mood=f?.mood||'calm'
   $('stageTitle').textContent=(mode==='side'?'即时插曲':'结局续写')+'  /  '+(f?.scene||'准备开场')
@@ -76,7 +89,10 @@ export function theatre(call,afterClose){
   $('stageInput').disabled=true
   $('stageNotice').textContent='正在推演人物行动、审查剧情并编排演出…'
   try{
-   const result=await call({...ref,action:'play-turn',actors:roster,wish,brief,send:true})
+   await queued
+   if(ticket?.wish!==wish)ticket={wish,id:crypto.randomUUID()}
+   const result=await call({...ref,action:'play-turn',actors:roster,wish,brief,send:true,requestId:ticket.id})
+   ticket=null
    ref=result.ref;brief='';at=frames.length;add(result.turn)
    $('stageInput').value=''
    $('stageNotice').textContent=mode==='after'?'本轮已保存。':'插曲仅在本次会话中保留。'
@@ -89,6 +105,7 @@ export function theatre(call,afterClose){
   if(!readonly&&mode==='side'&&frames.length&&!confirm('退出将结束这段临时插曲，原作和存档均不变。'))return
   pending=true;clearTimeout(timer)
   try{
+   await queued
    if(!readonly&&mode==='side')await call({...ref,action:'play-close'})
   }catch(err){$('stageNotice').textContent=err.message}
   finally{
@@ -114,6 +131,7 @@ export function theatre(call,afterClose){
  $('gwlSave').onclick=()=>download('save')
  $('gwlStory').onclick=()=>download('story')
  return function open(opts){
+  lastPosition=null;ticket=null
   readonly=!!opts.readonly
   rescue=readonly&&!!opts.rescue
   $('gwlExport').open=false

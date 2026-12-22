@@ -101,6 +101,19 @@ def handle(data, api_key=""):
     if not isinstance(game_id, str) or (game_id and game_id not in catalog.games):
         raise ValueError("请重新选择游戏")
     game = catalog.games.get(game_id)
+    if action == "relink" and game:
+        return dict(game=catalog.choose("exe" if game.exe else "folder", game.id))
+    if action in (
+        "storage-backup",
+        "reading-position",
+        "editor-get",
+        "editor-save",
+        "world-history",
+        "world-events",
+    ):
+        from .storage import handle as persist
+
+        return persist(game.folder if game else RUN, data)
     if action == "gwl-rescue":
         from .gwl import rescue
 
@@ -138,7 +151,14 @@ def handle(data, api_key=""):
     if action == "write" and "world" not in data:
         return write(data, api_key)
     book = game.book.copy() if game else {**library(), DEMO: OPENING}
-    if action in ("play-start", "play-turn", "play-close", "gwl-export", "gwl-preview", "gwl-import"):
+    if action in (
+        "play-start",
+        "play-turn",
+        "play-close",
+        "gwl-export",
+        "gwl-preview",
+        "gwl-import",
+    ):
         from .play import handle as play
 
         return play(data, book, knowledge, game.folder if game else RUN, index, api_key)
@@ -166,7 +186,7 @@ def handle(data, api_key=""):
         if action == "evolution":
             from .evolution import replay
 
-            return replay(world.ledger, data.get("wish", ""))
+            return world.replay(data.get("wish", ""))
         data = dict(data, key=world.key, n=world.end, ledger=world.ledger)
     if "timeline" in data:
         rows = data["timeline"]
@@ -298,7 +318,7 @@ def handle(data, api_key=""):
         wish = data.get("wish", "")
         if not isinstance(wish, str) or len(wish) > 500:
             raise ValueError("续写方向无效。")
-        state = replay(world.ledger, wish)["states"].get(who)
+        state = world.replay(wish)["states"].get(who)
         unlock(visibility, who, (state or {}).get("memory", []))
         if action == "profile":
             return dict(

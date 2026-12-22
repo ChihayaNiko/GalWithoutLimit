@@ -15,6 +15,7 @@ from src.web_jobs import Usage, WebJobs
 ROOT = Path(__file__).resolve().parent
 JOBS = WebJobs(ROOT / "runs", {"assets":[]})
 FILES = {
+    "/storage.js": ("storage.js", "text/javascript; charset=utf-8"),
     "/play.js": ("play.js", "text/javascript; charset=utf-8"),
     "/play.css": ("play.css", "text/css; charset=utf-8"),
     "/": ("index.html", "text/html; charset=utf-8"),

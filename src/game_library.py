@@ -1,6 +1,9 @@
 """Registered local games. One book, cursor and SQLite vector file per source."""
 
 import hashlib
+import uuid
+from contextlib import closing
+from .storage import LOCK, readonly
 import json
 import logging
 import os
@@ -19,13 +22,42 @@ BUILD = threading.Lock()
 
 def save(path, obj):
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(obj, ensure_ascii=False), encoding="utf8")
-    tmp.replace(path)
+    with LOCK:
+        tmp.write_text(json.dumps(obj, ensure_ascii=False), encoding="utf8")
+        tmp.replace(path)
+
+
+def game_id(base, root):
+    # source.json is authoritative, including pre-UUID folders.
+    for file in base.glob("*/source.json"):
+        try:
+            source = Path(json.loads(file.read_text("utf8")))
+            previous = source.parent if source.suffix.lower() == ".exe" else source
+            if previous == root:
+                return file.parent.name
+        except (OSError, ValueError, TypeError):
+            continue
+    legacy = hashlib.sha256(os.path.normcase(str(root)).encode()).hexdigest()[:24]
+    if (base / legacy).is_dir() and not (base / legacy / "source.json").exists():
+        return legacy
+    return uuid.uuid4().hex
+
+
+def fingerprint(scripts):
+    h = hashlib.sha256()
+    for k in sorted(scripts):
+        h.update(
+            json.dumps(
+                [k, scripts[k]], ensure_ascii=False, separators=(",", ":")
+            ).encode()
+        )
+    return h.hexdigest()
 
 
 class Game(Watcher):
-    def __init__(self, source, base):
+    def __init__(self, source, base, ident=None):
         super().__init__()
+        source = source.resolve()
         self.source = source
         self.exe = (
             str(source)
@@ -35,9 +67,8 @@ class Game(Watcher):
             else ""
         )
         self.root = source.parent if self.exe else source
-        self.id = hashlib.sha256(os.path.normcase(str(self.root)).encode()).hexdigest()[
-            :24
-        ]
+        self.id = ident or game_id(base, self.root)
+        self.sync_allowed = False
         self.folder = base / self.id
         self.folder.mkdir(parents=True, exist_ok=True)
         self.title = self.root.name
@@ -67,6 +98,52 @@ class Game(Watcher):
                         continue
         self.book = dict(self.observed)
 
+    def remember(self, scripts, report):
+        if not scripts:
+            # OCR-only games must keep syncing across restarts.
+            if (
+                self.folder / "identity.json"
+            ).exists() or not self.knowledge.path.exists():
+                return False
+            with closing(readonly(self.knowledge.path)) as db:
+                if db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE name='source_lines'"
+                ).fetchone():
+                    return not db.execute(
+                        "SELECT 1 FROM source_lines WHERE scene NOT LIKE 'OCR · %' LIMIT 1"
+                    ).fetchone()
+            return False
+        manifest = self.folder / "identity.json"
+        old = json.loads(manifest.read_text("utf8")) if manifest.exists() else {}
+        seen = set(old.get("scenes", []))
+        if not old and self.knowledge.path.exists():
+            with closing(readonly(self.knowledge.path)) as db:
+                if db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE name='source_lines'"
+                ).fetchone():
+                    seen = {
+                        row[0]
+                        for row in db.execute("SELECT DISTINCT scene FROM source_lines")
+                        if not row[0].startswith("OCR · ")
+                    }
+        if (
+            seen
+            and (report.get("xp3_failed") or report.get("skipped"))
+            and old.get("current") != fingerprint(scripts)
+        ):
+            return False
+        if seen - scripts.keys():
+            return False
+        current = fingerprint(scripts)
+        versions = list(dict.fromkeys([*old.get("versions", []), current]))
+        save(
+            manifest,
+            dict(
+                id=self.id, scenes=sorted(scripts), versions=versions, current=current
+            ),
+        )
+        return True
+
     def initialize(self):
         pass
 
@@ -81,10 +158,23 @@ class Game(Watcher):
                 scripts, report = scan(self.root)
                 matcher = Matcher(scripts)
                 with self.guard:
+                    if self.stopped:
+                        return
+                    self.sync_allowed = self.remember(scripts, report)
+                    if (
+                        not scripts
+                        and not (self.folder / "identity.json").exists()
+                        and not self.knowledge.path.exists()
+                    ):
+                        self.sync_allowed = True
                     self.book = {**scripts, **self.observed}
                     self.report = report
                     self.matcher = matcher
-                    self.error = ""
+                    self.error = (
+                        ""
+                        if self.sync_allowed
+                        else "扫描缺少历史场景，保留旧资料，暂停更新。请核对目录后重新扫描。"
+                    )
                     if self.path.exists():
                         last = json.loads(self.path.read_text(encoding="utf8"))
                         self.latest = (
@@ -110,6 +200,8 @@ class Game(Watcher):
             with BUILD:
                 with self.guard:
                     self.pending.clear()
+                    if not self.sync_allowed or self.stopped:
+                        continue
                     snapshot = {k: list(rows) for k, rows in self.book.items()}
                 try:
                     self.knowledge.sync(
@@ -151,7 +243,7 @@ class Game(Watcher):
                 row = [speaker or "旁白", text]
                 if rows and rows[-1] == row:
                     return
-                with self.log.open("a", encoding="utf8") as f:
+                with LOCK, self.log.open("a", encoding="utf8") as f:
                     f.write(json.dumps([key, *row], ensure_ascii=False) + "\n")
                 rows.append(row)
                 self.book[key] = rows
@@ -176,7 +268,7 @@ class Game(Watcher):
             return dict(
                 **state,
                 scenes={k: len(v) for k, v in self.book.items()},
-                live=bool(self.exe)
+                live=bool(self.exe),
             )
 
 
@@ -216,7 +308,9 @@ class Catalog:
         for path in self.base.glob("*/source.json"):
             try:
                 game = Game(
-                    Path(json.loads(path.read_text(encoding="utf8"))), self.base
+                    Path(json.loads(path.read_text(encoding="utf8"))),
+                    self.base,
+                    path.parent.name,
                 )
                 self.games[game.id] = game
                 game.knowledge.start()
@@ -224,7 +318,47 @@ class Catalog:
             except Exception:
                 logging.exception("Game registration")
 
-    def choose(self, mode):
+    def relink(self, ident, source, start=True):
+        source = Path(source).resolve()
+        with self.lock:
+            old = self.games.get(ident)
+            if not old or old.scanning:
+                raise ValueError("请等原游戏扫描结束后再关联。")
+            if bool(old.exe) != source.is_file() or (
+                old.exe and source.suffix.lower() != ".exe"
+            ):
+                raise ValueError("请选择相同类型的游戏目录或 EXE。")
+            root = source.parent if old.exe else source
+            if any(g.id != ident and g.root == root for g in self.games.values()):
+                raise ValueError("此位置已登记为另一游戏，未合并。")
+            scripts, _ = scan(root)
+            path = old.folder / "identity.json"
+            if path.exists():
+                expected = json.loads(path.read_text("utf8"))["current"]
+            elif old.knowledge.path.exists():
+                with closing(readonly(old.knowledge.path)) as db:
+                    rows = {}
+                    for scene, speaker, body in db.execute(
+                        "SELECT scene,speaker,body FROM source_lines ORDER BY scene,num"
+                    ):
+                        if not scene.startswith("OCR · "):
+                            rows.setdefault(scene, []).append([speaker, body])
+                    expected = fingerprint(rows)
+            else:
+                raise ValueError("缺少可验证的旧剧本，无法安全关联。")
+            if not scripts or fingerprint(scripts) != expected:
+                raise ValueError("新目录剧本不匹配，原登记未改变。")
+            game = Game(source, self.base, ident)
+            save(game.folder / "source.json", str(source))
+            old.stop()
+            self.games[ident] = game
+            if start:
+                if self.running:
+                    game.knowledge.start()
+                game.start()
+            return game
+
+    def choose(self, mode, relink=None):
         if mode not in ("exe", "folder"):
             raise ValueError("无效导入方式")
         result = subprocess.run(
@@ -241,7 +375,9 @@ class Catalog:
         if result.returncode:
             raise RuntimeError("无法打开本机选择器，请使用命令行登记游戏。")
         path = result.stdout.strip()
-        return self.register(path).id if path else None
+        if not path:
+            return None
+        return (self.relink(relink, path) if relink else self.register(path)).id
 
     def stop(self):
         for game in list(self.games.values()):

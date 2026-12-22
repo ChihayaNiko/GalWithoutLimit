@@ -7,6 +7,7 @@ import sqlite3
 import uuid
 from contextlib import closing
 
+from . import storage
 from .continuation import DEMO
 from .evolution import clean, recall, replay
 from .identity import Perspective
@@ -17,6 +18,16 @@ from .story_index import VERSION, cosine, load_vec, query_vector
 
 def dump(obj):
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+
+
+def compact_turn(turn):
+    result = dict(turn)
+    result.pop("trace", None)
+    if turn.get("lines") and turn.get("paragraphs") == [
+        x["speaker"] + "：" + x["text"] for x in turn["lines"]
+    ]:
+        result.pop("paragraphs")
+    return result
 
 
 def digest(book, node):
@@ -107,17 +118,6 @@ class World:
         self.rev = data.get("revision")
         self.action = data.get("action")
         with closing(self.connect()) as db:
-            db.executescript("""
-                CREATE TABLE IF NOT EXISTS worlds(
-                    id TEXT PRIMARY KEY, name TEXT, parent TEXT, graph TEXT, revision INTEGER);
-                CREATE TABLE IF NOT EXISTS log(
-                    world TEXT, seq INTEGER, item TEXT, PRIMARY KEY(world,seq),
-                    FOREIGN KEY(world) REFERENCES worlds(id) ON DELETE CASCADE);
-                CREATE TABLE IF NOT EXISTS embeddings(
-                    world TEXT, seq INTEGER, paragraph INTEGER, version TEXT, vector BLOB,
-                    PRIMARY KEY(world,seq,paragraph),
-                    FOREIGN KEY(world,seq) REFERENCES log(world,seq) ON DELETE CASCADE);
-            """)
             if self.action in ("world-list", "world-create"):
                 return
             if not clean(self.id) or type(self.rev) != int:
@@ -129,6 +129,21 @@ class World:
             if not row or self.rev != row[2]:
                 raise ValueError("存档已变化或不存在，请重新载入世界线。")
             self.name, self.graph = row[0], json.loads(row[1])
+            pos = db.execute(
+                "SELECT cursor FROM reading_positions WHERE world=? AND revision=?",
+                (self.id, self.rev),
+            ).fetchone()
+            self.cursor = pos[0] if pos else None
+            recent = db.execute(
+                """SELECT key FROM editor_state WHERE owner=? AND key LIKE 'gal.world.%'
+                ORDER BY rowid DESC LIMIT 1""",
+                (self.id,),
+            ).fetchone()
+            self.editor_person = (
+                json.loads(recent[0][len("gal.world.") :]).get("who")
+                if recent
+                else None
+            )
             self.log = [
                 json.loads(x)
                 for (x,) in db.execute(
@@ -190,10 +205,14 @@ class World:
         w.project()
         return w
 
+    def flush_cleanup(self):
+        try:
+            storage.cleanup(self.path)
+        except sqlite3.Error:
+            logging.exception("下次载入时重试清理世界快照")
+
     def connect(self):
-        db = sqlite3.connect(self.path, timeout=10)
-        db.execute("PRAGMA foreign_keys=ON")
-        return db
+        return storage.connect(self.path)
 
     def similarities(self, index, query, vector=None):
         if not self.turns or not index.ready or not query:
@@ -217,7 +236,61 @@ class World:
             logging.exception("Continuation vector search unavailable")
             return {}
 
-    def append(self, item, index=None):
+    def replay(self, query="", extra=None):
+        ledger = self.ledger if extra is None else [*self.ledger, extra]
+        if (
+            not hasattr(self, "path")
+            or getattr(self, "temporary", False)
+            or len(ledger) < 50
+        ):
+            return replay(ledger, query)
+
+        # Only cache committed history. A candidate turn must never reach disk.
+        def signature(n, body):
+            return hashlib.sha256(
+                dump(["memory-v1", ledger[:n], body]).encode()
+            ).hexdigest()
+
+        try:
+            with closing(self.connect()) as db:
+                row = db.execute(
+                    "SELECT turns,signature,body FROM checkpoints WHERE world=?",
+                    (self.id,),
+                ).fetchone()
+                initial = None
+                if (
+                    row
+                    and 0 < row[0] <= len(self.ledger)
+                    and signature(row[0], row[2]) == row[1]
+                ):
+                    initial = json.loads(row[2])
+
+                def store(seed):
+                    body = dump(seed)
+                    with db:
+                        db.execute(
+                            """INSERT OR REPLACE INTO checkpoints
+                        SELECT id,?,?,? FROM worlds WHERE id=? AND revision=?""",
+                            (
+                                seed["turns"],
+                                signature(seed["turns"], body),
+                                body,
+                                self.id,
+                                self.rev,
+                            ),
+                        )
+
+                return replay(
+                    ledger,
+                    query,
+                    initial=initial,
+                    checkpoint=store if extra is None else None,
+                )
+        except (sqlite3.Error, json.JSONDecodeError):
+            logging.exception("记忆缓存不可用，重新回放")
+            return replay(ledger, query)
+
+    def append(self, item, index=None, receipt=None):
         vectors = []
         if "turn" in item and index and index.ready:
             try:
@@ -234,6 +307,14 @@ class World:
             db.execute(
                 "INSERT INTO log VALUES(?,?,?)", (self.id, self.rev + 1, dump(item))
             )
+            if receipt:
+                db.execute(
+                    "INSERT INTO receipts VALUES(?,?,?,?)",
+                    (self.id, *receipt, self.rev + 1),
+                )
+            if item.get("turn", {}).get("lines"):
+                cursor = sum(len(t.get("lines", [])) for t in self.turns)
+                storage.position(db, self.id, self.rev + 1, cursor)
             db.executemany(
                 "INSERT INTO embeddings VALUES(?,?,?,?,?)",
                 [
@@ -241,11 +322,14 @@ class World:
                     for i, v in enumerate(vectors, 1)
                 ],
             )
+        if "turn" in item:
+            storage.daily(self.path)
         return dict(world=self.id, revision=self.rev + 1)
 
-    def manage(self, data, *, ending=None, imported_turns=()):
+    def manage(self, data, *, ending=None, imported_turns=(), imported_cursor=None):
         action = self.action
         if action == "world-list":
+            self.flush_cleanup()
             with closing(self.connect()) as db:
                 return dict(
                     worlds=[
@@ -256,11 +340,14 @@ class World:
                     ]
                 )
         if action == "world-delete":
+            storage.backup(self.path.parent, "delete")
             with closing(self.connect()) as db, db:
                 if not db.execute(
                     "DELETE FROM worlds WHERE id=? AND revision=?", (self.id, self.rev)
                 ).rowcount:
                     raise ValueError("版本过期。")
+                db.execute("INSERT OR IGNORE INTO cleanup_queue VALUES(?)", (self.id,))
+            self.flush_cleanup()
             return {}
         if action in ("world-create", "world-fork"):
             name = data.get("name")
@@ -304,10 +391,6 @@ class World:
                     "INSERT INTO worlds VALUES(?,?,?,?,?)",
                     (new, name, parent, dump(graph), len(items)),
                 )
-                db.executemany(
-                    "INSERT INTO log VALUES(?,?,?)",
-                    [(new, i, dump(item)) for i, item in enumerate(items, 1)],
-                )
                 if parent:
                     if not db.execute(
                         "SELECT 1 FROM worlds WHERE id=? AND revision=?",
@@ -315,9 +398,18 @@ class World:
                     ).fetchone():
                         raise ValueError("存档已更新，请重新载入。")
                     db.execute(
-                        "INSERT INTO embeddings SELECT ?,seq,paragraph,version,vector FROM embeddings WHERE world=? AND seq<=?",
+                        "INSERT INTO history SELECT ?,seq,payload FROM history WHERE world=? AND seq<=?",
                         (new, parent, len(items)),
                     )
+                else:
+                    db.executemany(
+                        "INSERT INTO log VALUES(?,?,?)",
+                        ((new, i, dump(item)) for i, item in enumerate(items, 1)),
+                    )
+                if imported_cursor is not None:
+                    storage.position(db, new, len(items), imported_cursor)
+            if imported_turns:
+                storage.daily(self.path)
             return dict(world=new, revision=len(items))
         if action == "world-step":
             if self.turns:
@@ -352,7 +444,11 @@ class World:
                 key=self.key,
                 n=self.end,
                 last=self.node["last"],
-                turns=self.turns,
+                turns=[compact_turn(t) for t in self.turns]
+                if data.get("compact")
+                else self.turns,
+                cursor=self.cursor,
+                editorPerson=self.editor_person,
                 choices=[
                     dict(step=i, edge=x["edge"], label=x["label"], node=x["node"])
                     for i, x in enumerate(self.log, 1)
@@ -421,7 +517,7 @@ class World:
 
     def payload(self, who, query, gate, index):
 
-        state = replay(self.ledger, query)["states"].get(who)
+        state = self.replay(query)["states"].get(who)
         personal = self.personal(who, query, gate)
         changes = fit(recall(state, query).splitlines(), 700, gate)
         decisions = [v["label"] for v in self.visits if v.get("edge")]

@@ -355,7 +355,9 @@ def restore(data, book, folder):
     folder.mkdir(parents=True, exist_ok=True)
     store = World(folder / "worldlines.sqlite3", book, request)
     ending = dict(title=obj["title"], tail="", points=[])
-    result["ref"] = store.manage(request, ending=ending, imported_turns=turns)
+    result["ref"] = store.manage(
+        request, ending=ending, imported_turns=turns, imported_cursor=obj["cursor"]
+    )
     return result, None
 
 
