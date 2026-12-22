@@ -119,8 +119,9 @@ export function theatre(call,afterClose){
   const summary=$('gwlSummary').value.trim()
   pending=true;paint()
   try{
-   const {content}=await call({...ref,action:'gwl-export',kind,title,summary,cursor:at})
-   const url=URL.createObjectURL(new Blob([content],{type:'application/octet-stream'}))
+   const {file}=await call({...ref,action:'gwl-export',kind,title,summary,cursor:at,compression:'gzip'})
+   const bytes=Uint8Array.from(atob(file),c=>c.charCodeAt(0))
+   const url=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}))
    const a=document.createElement('a')
    a.href=url;a.download=title.replace(/[^a-zA-Z0-9_一-龥-]/g,'_').slice(0,55)+'-'+kind+'.gwl'
    a.click();setTimeout(()=>URL.revokeObjectURL(url),10000)

@@ -30,7 +30,7 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <section id="gwlBox">
 <div class="row"><h2>随身剧情 · GWL</h2><button id="gwlOpen">打开 .gwl 文件</button></div>
 <input hidden id="gwlFile" type="file" accept=".gwl">
-<small>可离线回放。私人存档需先选对应游戏才能续玩。文件仅在本机读取。</small>
+<small>支持 GZIP 压缩和旧版未压缩文件。私人存档需先选对应游戏才能续玩。文件仅在本机读取。</small>
 <div class="row"><label>后日谈存档 <select id="rescueWorld"></select></label><button id="gwlRescue">只读救援并导出</button></div>
 <small>原作缺失或已变更时，可回放已生成的后日谈。续玩仍需匹配原作。</small>
 <div id="gwlMessage" role="status"></div>
@@ -56,7 +56,7 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <textarea id="stageInput" rows="2" maxlength="500" required placeholder="你想说什么，或者试着做什么？" aria-label="自由行动"></textarea>
 <div class="row"><small>将行动、相关原作片段、人物档案、知情限制和近期剧情发给 DeepSeek。每轮会多次调用并计费。</small><button class="primary" id="stageSend">发送并游玩 →</button></div></div>
 <div id="stageNotice" role="status"></div>
-<details id="gwlExport" hidden><summary>导出 .gwl · 不含素材</summary>
+<details id="gwlExport" hidden><summary>导出 .gwl · GZIP 压缩 · 不含素材</summary>
 <label>剧情标题 <input type="text" id="gwlTitle" maxlength="80" placeholder="给这段剧情起个名字"></label>
 <p><label>分享简介（选填）<input type="text" id="gwlSummary" maxlength="500"></label></p>
 <div class="row"><button type="button" id="gwlSave">私人存档 · 换设备续玩</button><button type="button" id="gwlStory">分享剧情 · 只读</button></div>
@@ -823,9 +823,14 @@ $('gwlFile').onchange=()=>run('检查 GWL…',async()=>{
  try{
   if(!/\.gwl$/i.test(file.name))throw Error('请选择 .gwl 文件。')
   if(file.size>4194304)throw Error('GWL 文件字节数超限，实际 '+file.size+'，上限 4194304。')
-  const content=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer())
-  const result=await call({action:'gwl-preview',content})
-  imported={content,result,game}
+  const payload=await new Promise((resolve,reject)=>{
+   const reader=new FileReader()
+   reader.onload=()=>resolve(reader.result.split(',').at(-1))
+   reader.onerror=()=>reject(Error('无法读取 GWL 文件。'))
+   reader.readAsDataURL(file)
+  })
+  const result=await call({action:'gwl-preview',file:payload})
+  imported={payload,result,game}
   const action=result.mode==='side'?'恢复临时插曲':'另存为新世界线'
   $('gwlInfo').textContent=result.title+' · '+(result.kind==='story'?'分享剧情':'私人存档')+' · 第 '+(result.cursor+1)+' 句。'+(result.reason||result.summary||'')
   $('gwlResume').hidden=!result.compatible
@@ -841,7 +846,7 @@ $('gwlWatch').onclick=()=>{
 $('gwlResume').onclick=()=>run('正在导入 GWL…',async()=>{
  if(!imported||game!==imported.game){resetGwl();throw Error('游戏已切换，请重新打开 GWL。')}
  if(!confirm('仅导入可信的私人存档。导入不会覆盖旧记录，之后发送行动时，相关内容会提交给模型。'))return
- const opts=await call({action:'gwl-import',content:imported.content})
+ const opts=await call({action:'gwl-import',file:imported.payload})
  resetGwl()
  openTheatre(opts)
 })
