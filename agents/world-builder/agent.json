@@ -1,0 +1,80 @@
+{
+  "id": "world-builder",
+  "version": 1,
+  "required": [
+    "timeline-reconstruction",
+    "world-state",
+    "route-consistency",
+    "causal-linking",
+    "world-rule-extraction",
+    "evidence-binding"
+  ],
+  "optional": {
+    "relationship-integration": [
+      "relationship.get_history",
+      "profile.get",
+      "profile.get_history"
+    ],
+    "location-tracking": [
+      "world.get_locations",
+      "source.read_lines"
+    ],
+    "item-tracking": [
+      "world.get_items",
+      "source.search"
+    ],
+    "promise-resolution": [
+      "knowledge.get_promises",
+      "knowledge.get_events",
+      "world.get_timeline"
+    ],
+    "foreshadowing-analysis": [
+      "world.get_open_threads",
+      "knowledge.search",
+      "source.get_scene"
+    ],
+    "conflict-resolution": [
+      "knowledge.find_conflicts",
+      "world.get_state",
+      "world.get_rules",
+      "source.read_lines"
+    ],
+    "ending-integration": [
+      "route.get_path",
+      "route.get_choices",
+      "world.get_state",
+      "knowledge.get_events"
+    ],
+    "narrative-style": [
+      "source.get_scene",
+      "source.search"
+    ],
+    "knowledge-distribution": [
+      "knowledge.get_disclosures",
+      "cognition.get_history",
+      "profile.get"
+    ]
+  },
+  "max_result_chars": 1400,
+  "scene": {
+    "max_model_calls": 3,
+    "max_skills": 2,
+    "max_tools": 4,
+    "max_output_tokens": 1400,
+    "temperature": 0.15
+  },
+  "route": {
+    "max_model_calls": 5,
+    "max_skills": 4,
+    "max_tools": 8,
+    "max_output_tokens": 2000,
+    "temperature": 0.2
+  },
+  "snapshot": {
+    "max_model_calls": 2,
+    "max_skills": 2,
+    "max_tools": 4,
+    "max_output_tokens": 1600,
+    "temperature": 0.2
+  }
+}

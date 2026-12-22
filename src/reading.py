@@ -147,6 +147,10 @@ def handle(data, api_key=""):
         folder = game.folder if game else RUN
         folder.mkdir(parents=True, exist_ok=True)
         world = World(folder / "worldlines.sqlite3", book, data)
+        if action == "world-build":
+            from .world_jobs import handle as build_world
+
+            return build_world(world, knowledge, data, api_key)
         if str(action).startswith("world-"):
             return world.manage(data)
         if any(k in data for k in ("route", "history", "ledger", "timeline")):

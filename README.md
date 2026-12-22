@@ -6,6 +6,8 @@
 
 读取 Galgame 文件夹中的剧本和素材目录，提取可追溯的续写设定，再用项目内的 ainovel-cli 写小说。导入侧使用 Python 和 DeepSeek V4.1 Flash。写作侧由原版 Go 引擎执行 Architect 规划、Writer 写作和 Editor 评审，通过它自己的检查点续跑。
 
+已建立世界线后，可在「世界快照 · Agent 3」整理本线事实、历史关系和人物档案，下载 Markdown 或 JSON。详见 [Agent 3 使用与边界](docs/agent3.md)。
+
 ## 导入并续写
 
 支持 Python 3.10+。在项目目录复制 `.env.example` 为 `.env`，填入 `DEEPSEEK_API_KEY`。导入和写作都使用模型 ID `deepseek-flash`。[DeepSeek API 文档](https://api-docs.deepseek.com/)

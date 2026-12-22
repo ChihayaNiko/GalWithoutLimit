@@ -4,7 +4,7 @@ import os
 import subprocess
 from pathlib import Path
 
-from server import FIXTURE, load_local_config
+from server import load_local_config
 from src.gal_import import scan_folder
 from src.harness import Harness
 from src.novel import find_chapters
@@ -78,7 +78,9 @@ def main():
             chapters = find_chapters(args.workspace / "output" / "novel")
             if not chapters:
                 raise ValueError("此目录没有已提交的章节。")
-            assets = FIXTURE["assets"] if args.fixture_assets else ()
+            if args.fixture_assets:
+                raise ValueError("当前版本未附带试玩插画，请去掉 --fixture-assets。")
+            assets = ()
             for path, _ in harness.export_gal(chapters, assets, branches=args.branches):
                 print(path)
             return

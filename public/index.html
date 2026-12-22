@@ -54,6 +54,18 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <div id="worldNext"><select id="worldEdge" aria-label="下一步"></select> <button id="chooseEdge">确认选择</button></div>
 <small id="worldLock"></small><details><summary>查看经过的节点、选择与已揭示事实</summary><pre id="worldSteps"></pre></details>
 <div class="row"><label>回到 <select id="worldAt"></select></label><input id="newName" maxlength="60" placeholder="新存档名"><button id="forkWorld">从这里分支</button></div>
+<details id="builder"><summary>世界快照 · Agent 3</summary>
+<p>仅供作者使用，可能包含角色尚未知晓的内容。按当前进度整理，不改动存档。</p>
+<div class="row"><button id="buildOffline">整理本线记录</button>
+<button id="buildLocal">本地千问深度整合</button></div>
+<small>本地整合按段分析，长路线可能耗时较久。中断后再次运行可复用已完成的任务。</small>
+<div id="built" hidden>
+<pre id="worldReport" style="max-height:26rem;overflow:auto;white-space:pre-wrap"></pre>
+<div class="row"><button id="worldMD">下载 Markdown</button><button id="worldJSON">下载 JSON</button></div>
+<details><summary>可选 · 查看将发送给 DeepSeek 的资料</summary>
+<p>仅发送下列最多 24 条记录及整合指令，可能含人物秘密和续写正文。多次请求会消耗 API 额度。</p>
+<pre id="cloudEvidence" style="max-height:16rem;overflow:auto;white-space:pre-wrap"></pre>
+<button id="buildCloud">确认发送并归纳</button></details></div></details>
 <button id="deleteWorld">删除本世界线</button></div>
 </section>
 <div class="row" id="manual"><select id="scene" aria-label="场景"></select><label>读到第 <input type="number" min="1" id="line" value="1"> 行 <span id="max"></span></label><button id="read">定位</button></div>
@@ -529,7 +541,39 @@ async function listWorlds(id){
  $('world').value=selected?.id||''
  return selected
 }
+let builtWorld=null
+function buildWorld(mode){
+ return run('正在整理本线世界状态…',async()=>{
+  const data={action:'world-build',...ref(),mode}
+  if(mode==='cloud'){
+   if(!info.cloud)throw Error('请先配置 DeepSeek。')
+   if(!builtWorld||!confirm('确认将已展示的资料发给 DeepSeek？'))return
+   Object.assign(data,{send:true,confirmed:builtWorld.review})
+  }
+  const result=await call(data)
+  builtWorld=result
+  $('built').hidden=false
+  $('worldReport').textContent=result.markdown
+  $('cloudEvidence').textContent=JSON.stringify(result.review,null,2)
+ })
+}
+$('buildOffline').onclick=()=>buildWorld('offline')
+$('buildLocal').onclick=()=>buildWorld('local')
+$('buildCloud').onclick=()=>buildWorld('cloud')
+function downloadWorld(ext){
+ if(!builtWorld||builtWorld.world!==world.world||builtWorld.revision!==world.revision)return
+ const content=ext==='md'?builtWorld.markdown:JSON.stringify(builtWorld,null,2)
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([content],{type:'text/plain;charset=utf-8'}))
+ a.download='world-'+world.world.slice(0,8)+'-r'+world.revision+'.'+ext
+ a.click()
+ setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+}
+$('worldMD').onclick=()=>downloadWorld('md')
+$('worldJSON').onclick=()=>downloadWorld('json')
 async function openWorld(id,person){
+ builtWorld=null;$('built').hidden=true;$('builder').open=false
+ $('worldReport').textContent='';$('cloudEvidence').textContent=''
  invalidate();world=null;displayWorld(null)
  const selected=await listWorlds(id)
  if(!selected)throw Error('找不到存档，请重新选择。')
