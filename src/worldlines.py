@@ -359,7 +359,7 @@ class World:
                     raise ValueError("存档已变化，请刷新后重新命名。")
             return {}
         if action == "world-delete":
-            storage.backup(self.path.parent, "delete")
+            storage.backup(self.path.parent, "delete", mode="quick")
             with closing(self.connect()) as db, db:
                 if not db.execute(
                     "DELETE FROM worlds WHERE id=? AND revision=?", (self.id, self.rev)

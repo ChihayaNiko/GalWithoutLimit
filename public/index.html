@@ -53,7 +53,13 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <section><h2>播放器</h2><div class="row"><label>文字大小　<select id="fontSize"><option value="18">小</option><option value="21" selected>标准</option><option value="26">大</option></select></label>
 <label>音乐音量　<input type="range" id="volume" min="0" max="100" value="70"></label></div></section>
 <details id="storagePanel"><summary>本地存储与备份</summary>
-<p>备份包含本游戏的全部世界线、已同步草稿、路线和 OCR 记录，不含素材或模型。恢复操作写入新目录。</p>
+<p>快速备份保存世界线、阅读进度、已同步草稿、路线及 OCR 记录。完整资料备份还保存知识库、人物档案、GWL 映射和人工标注。</p>
+<label>备份范围 <select id="backupMode">
+<option value="quick">快速 · 存档和进度</option>
+<option value="complete" selected>完整资料 · 存档、知识库和素材索引</option>
+<option value="full">全量 · 完整资料及本地生成的素材</option>
+</select></label>
+<p><small>备份是明文副本，可能含原作剧本文本和私人记录，请勿公开。原作图片、音频缓存和模型不复制。恢复时写入新目录。</small></p>
 <div class="row"><button id="storageBackup">创建本地备份</button><button id="relinkGame">重新关联安装位置</button></div>
 <small id="backupResult" style="overflow-wrap:anywhere" role="status"></small></details>
 <div class="tools"><button data-go="media">素材管理</button><button data-go="dev">开发者工具</button></div></div>
@@ -263,9 +269,16 @@ let routes=[],route=null,world=null,preview=null
 const disk=editorStorage(call,()=>game,message=>$('storageError').textContent=message)
 window.addEventListener('beforeunload',e=>{if(disk.pending()){e.preventDefault();e.returnValue=''}})
 $('storageBackup').onclick=()=>run('正在备份…',async()=>{
- await disk.flush()
- const result=await call({action:'storage-backup'})
- $('backupResult').textContent='已校验备份 · '+result.path
+ const report=$('backupResult')
+ report.textContent='正在同步草稿并校验备份…'
+ try{
+  await disk.flush()
+  const result=await call({action:'storage-backup',mode:$('backupMode').value})
+  const names={'worldlines.sqlite3':'世界线','knowledge.sqlite3':'知识库','assets.sqlite3':'素材库'}
+  const parts=result.databases.map(name=>names[name])
+  if(result.mode==='full')parts.push('生成素材 '+result.generated+' 个')
+  report.textContent='已校验备份 · '+parts.join('、')+' · '+result.files+' 个文件 · '+(result.bytes/1048576).toFixed(2)+' MiB · '+result.path
+ }catch(e){report.textContent='备份未完成 · '+e.message;throw e}
 })
 $('relinkGame').onclick=()=>run('核对游戏目录…',async()=>{
  const result=await call({action:'relink'})

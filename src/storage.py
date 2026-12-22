@@ -3,6 +3,7 @@
 import hashlib
 import json
 import logging
+import os
 import shutil
 import sqlite3
 import tempfile
@@ -10,7 +11,7 @@ import threading
 import uuid
 from contextlib import closing
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 VERSION = 1
 LOCK = threading.RLock()
@@ -77,10 +78,98 @@ def readonly(path):
     return sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=10)
 
 
-def backup(folder, prefix="manual"):
-    """Capture authoritative data. Model caches and derived indices can be rebuilt."""
+MODES = ("quick", "complete", "full")
+LIBRARIES = {
+    "knowledge.sqlite3": {"source_lines", "blocks", "notes"},
+    "assets.sqlite3": {"assets", "links", "bindings", "settings"},
+}
+DATABASES = {DB, *LIBRARIES}
+GENERATED = "assets/generated/"
+
+
+def check_database(db, name):
+    if name == DB:
+        verify(db)
+    else:
+        tables = {
+            r[0]
+            for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
+        }
+        if (
+            not LIBRARIES[name] <= tables
+            or db.execute("PRAGMA quick_check").fetchone() != ("ok",)
+            or db.execute("PRAGMA foreign_key_check").fetchone()
+        ):
+            raise ValueError(f"{name} 结构或完整性校验失败。")
+    maximum = {"knowledge.sqlite3": 0, "assets.sqlite3": 1, DB: VERSION}[name]
+    if db.execute("PRAGMA user_version").fetchone()[0] > maximum:
+        raise ValueError(f"{name} 版本过新。")
+
+
+def snapshot_database(source, dest):
+    try:
+        with closing(readonly(source)) as src, closing(sqlite3.connect(dest)) as out:
+            src.backup(out)
+            # Produce a standalone snapshot even when the live database uses WAL.
+            out.execute("PRAGMA journal_mode=DELETE")
+            check_database(out, source.name)
+    except sqlite3.Error as exc:
+        raise ValueError(f"无法备份 {source.name}，请检查数据库和可用空间。") from exc
+
+
+def linked(path):
+    return path.is_symlink() or (
+        path.exists() and getattr(path.stat(), "st_file_attributes", 0) & 1024
+    )
+
+
+def generated_name(name):
+    return name.startswith(GENERATED) and all(
+        part not in ("", ".", "..")
+        and not part.endswith((" ", "."))
+        and not any(c in part for c in ("\\", ":", "\0"))
+        and not PureWindowsPath(part).is_reserved()
+        for part in name.split("/")
+    )
+
+
+def bundle_path(root, name):
+    path = root
+    for part in name.split("/"):
+        path = path / part
+        if linked(path):
+            raise ValueError("备份不能包含链接或重定向目录。")
+    return path
+
+
+def generated_files(folder):
+    root = bundle_path(folder, "assets/generated")
+    if not root.exists():
+        return
+    if not root.is_dir():
+        raise ValueError("生成素材目录无效。")
+
+    def fail(exc):
+        raise exc
+
+    for base, dirs, names in os.walk(root, onerror=fail):
+        for d in dirs:
+            if linked(Path(base) / d):
+                raise ValueError("生成素材目录包含链接。")
+        for filename in names:
+            path = Path(base) / filename
+            name = path.relative_to(folder).as_posix()
+            if linked(path) or not path.is_file() or not generated_name(name):
+                raise ValueError("生成素材包含无法安全备份的文件。")
+            yield name
+
+
+def backup(folder, prefix="manual", *, mode="complete"):
+    """Snapshot each SQLite database and publish only a complete verified bundle."""
+    if mode not in MODES:
+        raise ValueError("未知备份模式。")
     with LOCK:
-        base = folder / "backups"
+        base = bundle_path(folder, "backups")
         base.mkdir(parents=True, exist_ok=True)
         dest = base / (
             prefix
@@ -92,31 +181,62 @@ def backup(folder, prefix="manual"):
         with tempfile.TemporaryDirectory(dir=base) as tmp:
             stage = Path(tmp) / "bundle"
             stage.mkdir(mode=0o700)
-            if not (folder / DB).is_file():
-                raise ValueError("尚无存档数据库。")
-            with (
-                closing(readonly(folder / DB)) as src,
-                closing(sqlite3.connect(stage / DB)) as out,
+            names = FILES.copy()
+            if mode != "quick":
+                names.update(LIBRARIES)
+                names.add("knowledge.paused")
+            if mode == "full":
+                names.update(generated_files(folder))
+            hashes = {}
+            for name in sorted(names):
+                source = bundle_path(folder, name)
+                if not source.exists() and not name.startswith(GENERATED):
+                    continue
+                if not source.is_file():
+                    raise ValueError("备份源文件不可用。")
+                out = stage / name
+                out.parent.mkdir(parents=True, exist_ok=True)
+                if name in DATABASES:
+                    snapshot_database(source, out)
+                else:
+                    before = source.stat()
+                    shutil.copyfile(source, out)
+                    after = source.stat()
+                    if (before.st_size, before.st_mtime_ns, before.st_ino) != (
+                        after.st_size,
+                        after.st_mtime_ns,
+                        after.st_ino,
+                    ):
+                        raise ValueError("备份期间文件发生变化，请重试。")
+                hashes[name] = checksum(out)
+            if not DATABASES.intersection(hashes) and not any(
+                n.startswith(GENERATED) for n in hashes
             ):
-                src.backup(out)
-                verify(out)
-            for name in FILES - {DB}:
-                p = folder / name
-                if p.is_file() and not p.is_symlink():
-                    shutil.copyfile(p, stage / name)
-            hashes = {p.name: checksum(p) for p in stage.iterdir()}
+                raise ValueError("尚无可备份的存档或资料。")
+            meta = {
+                "version": 2,
+                "mode": mode,
+                "files": hashes,
+                "game": folder.name if "source.json" in hashes else None,
+            }
             (stage / "manifest.json").write_text(
-                json.dumps(
-                    dict(
-                        version=1,
-                        files=hashes,
-                        game=folder.name if "source.json" in hashes else None,
-                    )
-                ),
-                encoding="utf8",
+                json.dumps(meta, ensure_ascii=False), encoding="utf8"
             )
             stage.rename(dest)
         return dest
+
+
+def summary(bundle):
+    meta = json.loads((bundle / "manifest.json").read_text("utf8"))
+    names = meta["files"]
+    return {
+        "path": str(bundle),
+        "mode": meta["mode"],
+        "files": len(names),
+        "bytes": sum((bundle / n).stat().st_size for n in names),
+        "databases": sorted(DATABASES.intersection(names)),
+        "generated": sum(n.startswith(GENERATED) for n in names),
+    }
 
 
 def daily(path):
@@ -136,6 +256,13 @@ def daily(path):
 
 def remap_editor(stage, old, new):
     if not old or old == new:
+        return
+    identity = stage / "identity.json"
+    if identity.exists():
+        obj = json.loads(identity.read_text("utf8"))
+        obj["id"] = new
+        identity.write_text(json.dumps(obj, ensure_ascii=False), encoding="utf8")
+    if not (stage / DB).exists():
         return
     with closing(sqlite3.connect(stage / DB)) as db, db:
         if not db.execute(
@@ -161,43 +288,57 @@ def remap_editor(stage, old, new):
                     "UPDATE editor_state SET key=? WHERE key=?", (replacement, key)
                 )
         verify(db)
-    identity = stage / "identity.json"
-    if identity.exists():
-        obj = json.loads(identity.read_text("utf8"))
-        obj["id"] = new
-        identity.write_text(json.dumps(obj, ensure_ascii=False), encoding="utf8")
 
 
 def restore(bundle, target):
-    """Publish only to a new directory. Never restore over a live game."""
-    meta = json.loads((bundle / "manifest.json").read_text("utf8"))
+    """Verify legacy and current bundles before publishing to a new directory."""
+    meta = json.loads(bundle_path(bundle, "manifest.json").read_text("utf8"))
+    if (
+        not isinstance(meta, dict)
+        or type(meta.get("version")) != int
+        or meta["version"] not in (1, 2)
+    ):
+        raise ValueError("备份清单版本无效。")
     files = meta.get("files")
+    mode = "quick" if meta["version"] == 1 else meta.get("mode")
     if (
         target.exists()
         or target.is_symlink()
-        or meta.get("version") != 1
+        or mode not in MODES
         or not isinstance(files, dict)
-        or DB not in files
-        or set(files) - FILES
     ):
         raise ValueError("备份清单无效或恢复目标已存在。")
+    allowed = (
+        FILES if mode == "quick" else FILES | set(LIBRARIES) | {"knowledge.paused"}
+    )
+    if not DATABASES.intersection(files) and not any(
+        n.startswith(GENERATED) for n in files
+    ):
+        raise ValueError("备份不含可恢复的数据。")
+    for name in files:
+        if name not in allowed and not (mode == "full" and generated_name(name)):
+            raise ValueError("备份清单包含无效路径。")
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
         stage = Path(tmp) / "verified"
         stage.mkdir(mode=0o700)
         for name, expected in files.items():
-            p = bundle / name
-            if not p.is_file() or p.is_symlink():
-                raise ValueError("备份缺少文件。")
-            shutil.copyfile(p, stage / name)
-            if checksum(stage / name) != expected:
-                raise ValueError("备份校验失败。")
-        with closing(readonly(stage / DB)) as db:
-            verify(db)
-            if db.execute("PRAGMA user_version").fetchone()[0] > VERSION:
-                raise ValueError("备份版本过新。")
+            p = bundle_path(bundle, name)
+            dest = stage / name
+            if not p.is_file() or dest.exists():
+                raise ValueError("备份缺少文件或路径冲突。")
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(p, dest)
+            if checksum(dest) != expected:
+                raise ValueError(f"备份校验失败：{name}")
+        for name in DATABASES.intersection(files):
+            try:
+                with closing(readonly(stage / name)) as db:
+                    check_database(db, name)
+            except sqlite3.Error as exc:
+                raise ValueError(f"{name} 数据库校验失败。") from exc
         remap_editor(stage, meta.get("game"), target.name)
-        if target.exists():
+        if target.exists() or target.is_symlink():
             raise ValueError("目标目录已存在。")
         stage.rename(target)
     return target
@@ -230,7 +371,7 @@ def migrate(db, path):
         if old:
             if path.name != DB:
                 raise ValueError("无法识别旧存档路径。")
-            backup(path.parent, "before")
+            backup(path.parent, "before", mode="quick")
             db.execute("ALTER TABLE embeddings RENAME TO old_vectors")
             db.execute("ALTER TABLE log RENAME TO old_log")
         for sql in DDL:
@@ -278,13 +419,15 @@ if __name__ == "__main__":
 
     cli = argparse.ArgumentParser(description="本地游戏档案备份与恢复")
     sub = cli.add_subparsers(dest="action", required=True)
-    sub.add_parser("backup").add_argument("folder", type=Path)
+    create = sub.add_parser("backup")
+    create.add_argument("folder", type=Path)
+    create.add_argument("--mode", choices=MODES, default="complete")
     cmd = sub.add_parser("restore")
     cmd.add_argument("bundle", type=Path)
     cmd.add_argument("target", type=Path)
     args = cli.parse_args()
     print(
-        backup(args.folder)
+        backup(args.folder, mode=args.mode)
         if args.action == "backup"
         else restore(args.bundle, args.target)
     )
@@ -400,7 +543,10 @@ def handle(folder, data):
     path = folder / DB
     action = data["action"]
     if action == "storage-backup":
-        return dict(path=str(backup(folder)))
+        try:
+            return summary(backup(folder, mode=data.get("mode", "complete")))
+        except OSError as exc:
+            raise ValueError("备份失败，请检查磁盘空间和目录权限。") from exc
     if action.startswith("editor-"):
         return editor(path, data)
     world, revision = data.get("world"), data.get("revision")
