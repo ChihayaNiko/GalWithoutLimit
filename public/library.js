@@ -43,7 +43,7 @@ export function libraryUI(selectGame){
   drawRecent()
  }
  function populate(catalog,id){
-  if(current!==id)$('mediaFiles').value=''
+  if(current!==id){$('mediaFiles').value='';$('mediaReport').textContent=''}
   current=id;games=catalog
   $('shelf').replaceChildren()
   for(const [i,[value,name]] of Object.entries(catalog).entries()){

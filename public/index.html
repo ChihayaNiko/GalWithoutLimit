@@ -71,8 +71,12 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <div class="row"><button id="gwlWatch">只读回放</button><button class="primary" id="gwlResume">导入并继续</button><button id="gwlCancel">取消</button></div></div>
 </section>
 </div>
-<div data-panel="media" hidden><section><h2>本地演出素材</h2><p>选择本次游玩要用的立绘、背景和音乐。素材只在本页使用，切换作品或退出播放器时清空。</p>
-<small>仅在本页读取。背景用场景名，人物图用人物名或「人物名-表情」，音乐用 bgm-calm、bgm-rain、bgm-night 或 bgm-warm。支持 PNG、JPEG、WebP、MP3、OGG 和 WAV。</small>
+<div data-panel="media" hidden><section><h2>本地演出素材</h2>
+<p>扫描当前游戏后，插曲和后日谈会自动匹配已读剧情中的背景、立绘、音乐与音效。文件只在本机处理。</p>
+<div class="row"><select id="mediaMode" aria-label="素材缓存方式"><option value="cache">按需缓存</option><option value="index">仅建索引</option><option value="full">全部缓存</option></select><button id="scanMedia">扫描本地素材</button></div>
+<p id="mediaReport" role="status"></p>
+<h3>手动覆盖</h3><p>选择本次游玩要用的立绘、背景和音乐。素材只在本页使用，切换作品或退出播放器时清空。</p>
+<small>仅在本页读取。背景用场景名，人物图用人物名或「人物名-表情」，音乐用 bgm-calm、bgm-rain、bgm-night 或 bgm-warm，音效用 se-标签。支持 PNG、JPEG、WebP、MP3、OGG 和 WAV。</small>
 <input type="file" multiple id="mediaFiles" accept="image/png,image/jpeg,image/webp,audio/*"></section></div>
 <div data-panel="saves" hidden>
 <div class="row"><span id="saveCount"></span><button data-go="after">＋ 新建后日谈</button></div>
@@ -111,7 +115,9 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <small>私人版为明文，含个人输入、记忆和已读路线，请勿公开。分享版包含场景名、角色名与全部已生成对白，请检查隐私与授权。</small>
 </details>
 <details><summary>本地演出素材 · 可选</summary>
-<small>仅在本页读取。背景用场景名，人物图用人物名或「人物名-表情」，音乐用 bgm-calm、bgm-rain、bgm-night 或 bgm-warm。支持 PNG、JPEG、WebP、MP3、OGG 和 WAV。</small>
+<label><input type="checkbox" checked id="autoMedia"> 自动匹配本地素材</label>
+<small id="mediaStatus" role="status"></small><br>
+<small>仅在本页读取。背景用场景名，人物图用人物名或「人物名-表情」，音乐用 bgm-calm、bgm-rain、bgm-night 或 bgm-warm，音效用 se-标签。支持 PNG、JPEG、WebP、MP3、OGG 和 WAV。</small>
 <input type="file" multiple id="stageFiles" accept="image/png,image/jpeg,image/webp,audio/*"></details>
 <audio id="stageMusic" hidden controls loop></audio></form></dialog>
 <div data-panel="after" hidden><section id="afterBox">
@@ -323,6 +329,7 @@ let session='',evidence=[],memory='',latest,enabled
 const slot=()=>world?'gal.world.'+JSON.stringify(pos()):'gal.reader.v2.'+JSON.stringify(session?{...pos(),session}:pos())
 async function call(body){
  const res=await fetch('/api/reading',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({game,...body})})
+ if(body.action==='play-asset'&&res.ok)return res.blob()
  const data=await res.json()
  if(!res.ok)throw Error(data.error)
  return data
@@ -911,6 +918,15 @@ async function startEnding(prepare){
 }
 $('localEnd').onclick=()=>run('建立独立结局存档…',()=>startEnding(false))
 $('playEnd').onclick=()=>run('建立存档并推演人物行动…',()=>startEnding(true))
+$('scanMedia').onclick=()=>run('正在扫描素材…',async()=>{
+ const target=game
+ if(!target){$('mediaReport').textContent='请先添加并选择本地游戏。';return}
+ $('mediaReport').textContent='正在读取游戏文件，首次扫描可能需要一些时间。'
+ try{
+  const r=await call({action:'asset-scan',mode:$('mediaMode').value})
+  if(target===game)$('mediaReport').textContent='已登记 '+r.count+' 项素材 · 关联 '+r.linked+' 条演出 · 未匹配 '+r.unresolved+' 条 · 跳过 '+r.skipped+' 项 · 受保护 '+r.protected+' 项'
+ }catch(e){if(target===game)$('mediaReport').textContent=e.message}
+})
 const openTheatre=theatre(call,(id,person)=>run('载入后日谈…',async()=>{
  await openWorld(id,person)
  ui.show('saves')

@@ -68,7 +68,7 @@ def register(scope, w, revision):
     return dict(session=token, revision=revision)
 
 
-def handle(data, book, knowledge, folder, index, api_key):
+def handle(data, book, knowledge, folder, index, api_key, game=None):
     action = data["action"]
     scope = str(folder.resolve())
     now = monotonic()
@@ -93,8 +93,9 @@ def handle(data, book, knowledge, folder, index, api_key):
     if "session" in data and (not clean(token) or "world" in data):
         raise ValueError("插曲引用无效。")
     key = token or (scope, str(data.get("world")))
+    media = action in ("play-media", "play-asset")
     with _guard:
-        if key in _running:
+        if not media and key in _running:
             raise ValueError("此存档正在生成，请稍候。")
         session = _sessions.get(token)
         if token and (
@@ -108,11 +109,25 @@ def handle(data, book, knowledge, folder, index, api_key):
             if session:
                 del _sessions[token]
             return {}
-        if action != "gwl-export" and (
+        if not media and action != "gwl-export" and (
             action != "play-turn" or data.get("send") is not True or not api_key
         ):
             raise ValueError("请配置 DeepSeek 并确认发送本轮资料。")
-        _running.add(key)
+        if not media:
+            _running.add(key)
+        elif session:
+            w = copy(session.world)
+            w.turns = list(w.turns)
+    if media:
+        from .stage_media import handle as stage_media
+
+        if not session:
+            if "world" not in data:
+                raise ValueError("请指定插曲或后日谈")
+            w = source(data, book, folder)
+            if not w.graph.get("epilogue"):
+                raise ValueError("请选择后日谈")
+        return stage_media(game, w, data, data["revision"] if session else len(w.turns))
     try:
         receipt = None
         if action == "play-turn" and not session and "requestId" in data:

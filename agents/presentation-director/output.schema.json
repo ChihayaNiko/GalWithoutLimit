@@ -35,6 +35,11 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 2500
+          },
+          "effect": {
+            "type": "string",
+            "maxLength": 32,
+            "pattern": "^[\\w -]+$"
           }
         },
         "required": [

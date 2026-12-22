@@ -264,7 +264,15 @@ def route(source):
 
 def portable(turn):
     check(all(k in turn for k in FIELDS), "当前存档含旧版编辑器回合，暂不能无损迁移。")
-    return {k: turn[k] for k in FIELDS}
+    result = {k: turn[k] for k in FIELDS}
+    # Local sound directions are outside the frozen GWL v1 wire format.
+    stage = result["presentation"]
+    if isinstance(stage, dict) and isinstance(stage.get("cues"), list):
+        result["presentation"] = dict(stage, cues=[
+            {k: v for k, v in cue.items() if k != "effect"} if isinstance(cue, dict) else cue
+            for cue in stage["cues"]
+        ])
+    return result
 
 
 def portable_range(node, visit, span, original_digest):

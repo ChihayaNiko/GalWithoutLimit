@@ -1,8 +1,12 @@
+import {localStage} from './stage-media.js'
 // The server owns the path, actor permissions and all committed scene data.
 export function theatre(call,afterClose){
  const $=id=>document.getElementById(id)
  const dialog=$('theatre'), form=$('stageForm'), music=$('stageMusic')
  const urls=new Map()
+ let turnNumber=0
+ const local=localStage(call,renderMedia,$('mediaStatus'))
+ $('autoMedia').onchange=renderMedia
  let readonly,rescue,ref,mode,scene,roster,brief,frames=[],at=0,pending=false,timer
  let lastPosition,queued=Promise.resolve(),ticket
  let startedAt
@@ -30,13 +34,13 @@ export function theatre(call,afterClose){
   })
  }
  function release(){
+  local.reset()
   music.pause();music.removeAttribute('src')
   for(const url of urls.values())URL.revokeObjectURL(url)
   $('mediaFiles').value=''
   urls.clear();$('stageFiles').value=''
  }
- function asset(img,...names){
-  const url=names.map(name=>urls.get(name)).find(Boolean)
+ function asset(img,url){
   img.hidden=!url
   if(url)img.src=url
   else img.removeAttribute('src')
@@ -44,20 +48,22 @@ export function theatre(call,afterClose){
  function add(turn){
   const p=turn.presentation
   if(!p||!turn.lines)return
-  for(const [i,line] of turn.lines.entries())frames.push({...line,...p.cues[i],scene:p.scene,mood:p.mood})
+  turnNumber++
+  for(const [i,line] of turn.lines.entries())frames.push({...line,...p.cues[i],scene:p.scene,mood:p.mood,turn:turnNumber,cast:turn.actors})
   scene=turn
  }
  const ensemble=$('ensemble'),stage=$('stage'),log=$('backlog')
  const glass=stage.querySelector('.glass')
  function characters(frame){
-  const names=Array.from(new Set([...(roster||[]),frame?.speaker])).filter(n=>n&&n!=='旁白')
-  const visible=names.filter(n=>urls.has(n)||urls.has(n+'-'+frame?.expression)&&n===frame?.speaker)
+  const names=Array.from(new Set([...(frame?.cast||roster||[]),frame?.speaker])).filter(n=>n&&n!=='旁白')
+  const sprite=name=>(name===frame?.speaker&&urls.get(name+'-'+frame.expression))||urls.get(name)||local.sprite(name,frame)
+  const visible=names.filter(sprite)
   if(visible.length>3&&visible.indexOf(frame?.speaker)>=3)visible[2]=frame.speaker
   const actors=visible.slice(0,3)
   for(const [i,name] of actors.entries()){
    const img=ensemble.children[i]||document.createElement('img')
    const speaking=name===frame?.speaker
-   const url=(speaking&&urls.get(name+'-'+frame.expression))||urls.get(name)
+   const url=sprite(name)
    if(img.src!==url)img.src=url
    img.alt=name
    img.classList.toggle('quiet',actors.includes(frame?.speaker)&&!speaking)
@@ -113,6 +119,18 @@ export function theatre(call,afterClose){
   else $('stageNext').click()
  }
  $('pace').onchange=paint
+ function renderMedia(){
+  const f=current()
+  const request=!readonly&&ref&&f&&$('autoMedia').checked?{...ref,back:turnNumber-f.turn}:null
+  local.update(f,request)
+  asset($('stageBg'),urls.get(f?.scene)||local.background())
+  characters(f)
+  local.sound(f,f?.effect&&urls.get('se-'+f.effect))
+  const track=urls.get('bgm-'+f?.mood)||local.music()
+  if(track&&music.src!==track){music.src=track;music.play().catch(()=>{})}
+  if(!track){music.pause();music.removeAttribute('src')}
+  music.hidden=!track
+ }
  function paint(){
   clearTimeout(timer)
   remember()
@@ -123,12 +141,7 @@ export function theatre(call,afterClose){
   $('stageText').textContent=f?.text||'写下你想体验的情境。角色会根据自己的经历作出回应。'
   $('stageText').scrollTop=0
   $('stageCount').textContent=f?(at+1)+' / '+frames.length:''
-  asset($('stageBg'),f?.scene)
-  characters(f)
-  const track=urls.get('bgm-'+f?.mood)
-  if(track&&music.src!==track){music.src=track;music.play().catch(()=>{})}
-  if(!track){music.pause();music.removeAttribute('src')}
-  music.hidden=!track
+  renderMedia()
   dialog.classList.toggle('waiting',pending)
   $('stagePrev').disabled=pending||at===0
   $('stageNext').disabled=pending||!f||last
@@ -227,7 +240,7 @@ export function theatre(call,afterClose){
   $('gwlTitle').value=opts.title||''
   $('gwlSummary').value=''
   ref=opts.ref;mode=opts.mode;roster=opts.actors;brief=opts.brief||''
-  scene=null;frames=[];at=0
+  local.reset();turnNumber=0;scene=null;frames=[];at=0
   for(const turn of opts.turns||[])add(turn)
   at=opts.cursor??Math.max(0,frames.length-1)
   $('stageInput').value=opts.wish||''

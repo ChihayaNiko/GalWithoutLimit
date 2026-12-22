@@ -19,6 +19,7 @@ FILES = {
     "/library.css": ("library.css", "text/css; charset=utf-8"),
     "/coast.svg": ("coast.svg", "image/svg+xml"),
     "/storage.js": ("storage.js", "text/javascript; charset=utf-8"),
+    "/stage-media.js": ("stage-media.js", "text/javascript; charset=utf-8"),
     "/play.js": ("play.js", "text/javascript; charset=utf-8"),
     "/play.css": ("play.css", "text/css; charset=utf-8"),
     "/": ("index.html", "text/html; charset=utf-8"),
@@ -42,6 +43,7 @@ class GameHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(body)
 
@@ -101,7 +103,10 @@ class GameHandler(BaseHTTPRequestHandler):
             data = self.read_json(12 * 1024 * 1024) if path in ("/api/export", "/api/reading") else self.read_json()
             if path == "/api/reading":
                 from src.reading import handle
-                return self.reply_json(200, handle(data, self.harness.api_key))
+                result = handle(data, self.harness.api_key)
+                if data.get("action") == "play-asset":
+                    return self.reply(200, *result)
+                return self.reply_json(200, result)
             if path == "/api/export":
                 return self.export_web(data)
             if path in ("/api/audit", "/api/rewrite"):
