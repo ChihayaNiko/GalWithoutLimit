@@ -52,6 +52,21 @@ def source(data, book, folder):
     )
 
 
+def register(scope, w, revision):
+    token = secrets.token_urlsafe(24)
+    # Freeze the visited ranges and detach all extension history from the source save.
+    w = copy(w)
+    w.turns = list(w.turns)
+    w.ledger = list(w.ledger)
+    with _guard:
+        if len(_sessions) >= 64:
+            raise ValueError("临时插曲过多，请关闭闲置插曲。")
+        _sessions[token] = SimpleNamespace(
+            scope=scope, world=w, rev=revision, expires=monotonic() + 7200
+        )
+    return dict(session=token, revision=revision)
+
+
 def handle(data, book, knowledge, folder, index, api_key):
     action = data["action"]
     scope = str(folder.resolve())
@@ -60,22 +75,19 @@ def handle(data, book, knowledge, folder, index, api_key):
         for token, item in list(_sessions.items()):
             if item.expires < now and token not in _running:
                 del _sessions[token]
+    if action in ("gwl-preview", "gwl-import"):
+        from .gwl import restore
+
+        result, temporary = restore(data, book, folder)
+        if temporary is None:
+            return result
+        result["ref"] = register(scope, temporary, len(result["turns"]))
+        return result
     if action == "play-start":
         w = source(data, book, folder)
         if not w.view.cast:
             raise ValueError("当前还没有已出场的人物，请选择稍后的节点。")
-        token = secrets.token_urlsafe(24)
-        # Freeze the visited ranges and detach all extension history from the source save.
-        w = copy(w)
-        w.turns = list(w.turns)
-        w.ledger = list(w.ledger)
-        with _guard:
-            if len(_sessions) >= 64:
-                raise ValueError("临时插曲过多，请关闭闲置插曲。")
-            _sessions[token] = SimpleNamespace(
-                scope=scope, world=w, rev=0, expires=now + 7200
-            )
-        return dict(session=token, revision=0)
+        return register(scope, w, 0)
     token = data.get("session")
     if "session" in data and (not clean(token) or "world" in data):
         raise ValueError("插曲引用无效。")
@@ -95,7 +107,9 @@ def handle(data, book, knowledge, folder, index, api_key):
             if session:
                 del _sessions[token]
             return {}
-        if action != "play-turn" or data.get("send") is not True or not api_key:
+        if action != "gwl-export" and (
+            action != "play-turn" or data.get("send") is not True or not api_key
+        ):
             raise ValueError("请配置 DeepSeek 并确认发送本轮资料。")
         _running.add(key)
     try:
@@ -107,6 +121,10 @@ def handle(data, book, knowledge, folder, index, api_key):
             if not w.graph.get("epilogue"):
                 raise ValueError("请从指定结局建立后日谈。")
             mode = "after"
+        if action == "gwl-export":
+            from .gwl import export
+
+            return export(data, w, mode, session.rev if session else len(w.turns))
         if w.turns and w.turns[-1].get("end") and (not session or session.rev):
             raise ValueError("本段故事已结束，可另开插曲或从历史分支。")
         turn = generate(w, knowledge, mode, data, DeepSeek(api_key))

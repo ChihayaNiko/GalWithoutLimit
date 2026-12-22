@@ -1,0 +1,16 @@
+{
+  "id": "package-manager",
+  "version": 1,
+  "runtime": "local",
+  "model": null,
+  "operations": [
+    "gwl-preview",
+    "gwl-import",
+    "gwl-export"
+  ],
+  "limits": {
+    "save": 4194304,
+    "story": 1048576,
+    "turns": 2000
+  }
+}

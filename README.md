@@ -1,5 +1,7 @@
 # GalWithoutLimit
 
+**随身剧情**　[导出与打开无素材 .gwl 文件](docs/gwl.md)，支持私人存档跨设备续玩和剧情只读回放。参见[本地持久化架构与优化建议](docs/persistence.md)。
+
 **网页游玩**　[配置 Agent 4–8，体验即时插曲和结局后日谈](docs/agent4-8.md)。插曲退出即结束，后日谈可从独立世界线继续。
 
 **Galgame 续写**　运行 `python server.py`，打开 http://127.0.0.1:4173/ 。[添加本地游戏、建立知识库并续写](LOCAL_READING.md)。

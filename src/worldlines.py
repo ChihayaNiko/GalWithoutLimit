@@ -137,6 +137,10 @@ class World:
             ]
         if self.action == "world-delete":
             return
+        self.project()
+
+    def project(self):
+        book = self.book
         self.nodes = self.graph["nodes"]
         self.visits, self.turns = [], []
         for item in self.log:
@@ -176,6 +180,15 @@ class World:
             ranges=self.ranges,
         )
         self.ledger = [t["events"] for t in self.turns]
+
+    @classmethod
+    def preview(cls, book, graph, items):
+        """Project a validated portable route without touching a database."""
+        w = cls.__new__(cls)
+        w.book, w.graph, w.log = book, graph, items
+        w.id, w.rev = "preview", len(items)
+        w.project()
+        return w
 
     def connect(self):
         db = sqlite3.connect(self.path, timeout=10)
@@ -230,7 +243,7 @@ class World:
             )
         return dict(world=self.id, revision=self.rev + 1)
 
-    def manage(self, data, *, ending=None):
+    def manage(self, data, *, ending=None, imported_turns=()):
         action = self.action
         if action == "world-list":
             with closing(self.connect()) as db:
@@ -277,6 +290,7 @@ class World:
                         )
                     if len(items) > 1:
                         graph["epilogue"]["from_revision"] = len(items)
+                    items.extend(dict(turn=t) for t in imported_turns)
                 parent = None
             else:
                 at = data.get("at")

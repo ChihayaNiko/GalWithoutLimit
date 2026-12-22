@@ -22,6 +22,14 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <p><button id="exe" class="primary">添加游戏 EXE</button> <button id="folder">仅导入剧本目录</button></p>
 <small>选择实际显示游戏窗口的程序，不会启动它。登记后自动扫描所在目录，游戏运行时识别窗口对白。两种模式均扫描可读剧本和 XP3 内的文本。目录模式不观察窗口。</small>
 <div id="report"></div></section>
+<section id="gwlBox">
+<div class="row"><h2>随身剧情 · GWL</h2><button id="gwlOpen">打开 .gwl 文件</button></div>
+<input hidden id="gwlFile" type="file" accept=".gwl">
+<small>可离线回放。私人存档需先选对应游戏才能续玩。文件仅在本机读取。</small>
+<div id="gwlMessage" role="status"></div>
+<div id="gwlReview" hidden><p id="gwlInfo"></p>
+<div class="row"><button id="gwlWatch">只读回放</button><button class="primary" id="gwlResume">导入并继续</button><button id="gwlCancel">取消</button></div></div>
+</section>
 <section id="playBox">
 <div class="row"><h2>即时插曲</h2><button class="primary" id="sideStart">从此处开场 →</button></div>
 <p id="playPoint">请在下方定位到已读的剧情行。</p>
@@ -41,6 +49,12 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <textarea id="stageInput" rows="2" maxlength="500" required placeholder="你想说什么，或者试着做什么？" aria-label="自由行动"></textarea>
 <div class="row"><small>将行动、相关原作片段、人物档案、知情限制和近期剧情发给 DeepSeek。每轮会多次调用并计费。</small><button class="primary" id="stageSend">发送并游玩 →</button></div></div>
 <div id="stageNotice" role="status"></div>
+<details id="gwlExport" hidden><summary>导出 .gwl · 不含素材</summary>
+<label>剧情标题 <input type="text" id="gwlTitle" maxlength="80" placeholder="给这段剧情起个名字"></label>
+<p><label>分享简介（选填）<input type="text" id="gwlSummary" maxlength="500"></label></p>
+<div class="row"><button type="button" id="gwlSave">私人存档 · 换设备续玩</button><button type="button" id="gwlStory">分享剧情 · 只读</button></div>
+<small>私人版为明文，含个人输入、记忆和已读路线，请勿公开。分享版包含场景名、角色名与全部已生成对白，请检查隐私与授权。</small>
+</details>
 <details><summary>本地演出素材 · 可选</summary>
 <small>仅在本页读取。背景用场景名，人物图用人物名或「人物名-表情」，音乐用 bgm-calm、bgm-rain、bgm-night 或 bgm-warm。支持 PNG、JPEG、WebP、MP3、OGG 和 WAV。</small>
 <input type="file" multiple id="stageFiles" accept="image/png,image/jpeg,image/webp,audio/*"></details>
@@ -745,6 +759,42 @@ async function startEnding(prepare){
 $('localEnd').onclick=()=>run('建立独立结局存档…',()=>startEnding(false))
 $('playEnd').onclick=()=>run('建立存档并推演人物行动…',()=>startEnding(true))
 const openTheatre=theatre(call,(id,person)=>run('载入后日谈…',()=>openWorld(id,person)))
+let imported
+function resetGwl(){
+ imported=null
+ $('gwlReview').hidden=true
+ $('gwlMessage').textContent=''
+ $('gwlFile').value=''
+}
+$('gwlOpen').onclick=()=>{resetGwl();$('gwlFile').click()}
+$('gwlCancel').onclick=resetGwl
+$('gwlFile').onchange=()=>run('检查 GWL…',async()=>{
+ const file=$('gwlFile').files[0]
+ if(!file)return
+ try{
+  if(!/\.gwl$/i.test(file.name)||file.size>4194304)throw Error('请选择不超过 4 MiB 的 .gwl 文件。')
+  const content=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer())
+  const result=await call({action:'gwl-preview',content})
+  imported={content,result,game}
+  const action=result.mode==='side'?'恢复临时插曲':'另存为新世界线'
+  $('gwlInfo').textContent=result.title+' · '+(result.kind==='story'?'分享剧情':'私人存档')+' · 第 '+(result.cursor+1)+' 句。'+(result.reason||result.summary||'')
+  $('gwlResume').hidden=!result.compatible
+  $('gwlResume').textContent=action
+  $('gwlReview').hidden=false
+ }catch(e){$('gwlMessage').textContent=e.message}
+})
+$('gwlWatch').onclick=()=>{
+ if(!imported)return
+ openTheatre({...imported.result,readonly:true})
+ resetGwl()
+}
+$('gwlResume').onclick=()=>run('正在导入 GWL…',async()=>{
+ if(!imported||game!==imported.game){resetGwl();throw Error('游戏已切换，请重新打开 GWL。')}
+ if(!confirm('仅导入可信的私人存档。导入不会覆盖旧记录，之后发送行动时，相关内容会提交给模型。'))return
+ const opts=await call({action:'gwl-import',content:imported.content})
+ resetGwl()
+ openTheatre(opts)
+})
 async function launchPlay(mode,request='',summary=''){
  if(!ready)throw Error('请先定位原作剧情。')
  const roster=Array.from($('playCast').selectedOptions,o=>o.value)

@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "scene-writer": {
+      "type": "object",
+      "properties": {
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "speaker": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "\\S"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 400,
+                "pattern": "\\S"
+              }
+            },
+            "required": [
+              "speaker",
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 16
+        },
+        "choices": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 90,
+            "pattern": "\\S"
+          },
+          "minItems": 0,
+          "maxItems": 3
+        },
+        "end": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "lines",
+        "choices",
+        "end"
+      ],
+      "additionalProperties": false
+    },
+    "narrative-director": {
+      "type": "object",
+      "properties": {
+        "goal": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "\\S"
+        },
+        "arc": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240,
+          "pattern": "\\S"
+        },
+        "beat": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150,
+          "pattern": "\\S"
+        },
+        "threads": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "pattern": "\\S"
+          },
+          "minItems": 0,
+          "maxItems": 5
+        }
+      },
+      "required": [
+        "goal",
+        "arc",
+        "beat",
+        "threads"
+      ],
+      "additionalProperties": false
+    },
+    "presentation-director": {
+      "type": "object",
+      "properties": {
+        "scene": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "pattern": "\\S"
+        },
+        "mood": {
+          "enum": [
+            "calm",
+            "rain",
+            "night",
+            "warm"
+          ]
+        },
+        "cues": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "line": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 16
+              },
+              "expression": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 12,
+                "pattern": "\\S"
+              },
+              "pause": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2500
+              }
+            },
+            "required": [
+              "line",
+              "expression",
+              "pause"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 16
+        }
+      },
+      "required": [
+        "scene",
+        "mood",
+        "cues"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

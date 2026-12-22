@@ -3,7 +3,7 @@ export function theatre(call,afterClose){
  const $=id=>document.getElementById(id)
  const dialog=$('theatre'), form=$('stageForm'), music=$('stageMusic')
  const urls=new Map()
- let ref,mode,scene,roster,brief,frames=[],at=0,pending=false,timer
+ let readonly,ref,mode,scene,roster,brief,frames=[],at=0,pending=false,timer
  const current=()=>frames[at]
  function release(){
   music.pause();music.removeAttribute('src')
@@ -41,9 +41,11 @@ export function theatre(call,afterClose){
   $('stageNext').disabled=pending||!f||last
   $('stageExit').disabled=pending
   $('stageSend').disabled=pending||!last&&!!f
-  $('stageControls').hidden=!!f&&(!last||scene.end)
+  $('gwlExport').hidden=readonly||!f
+  $('gwlSave').disabled=$('gwlStory').disabled=pending
+  $('stageControls').hidden=readonly||!!f&&(!last||scene.end)
   $('stageChoices').replaceChildren()
-  if(last&&scene&&!scene.end)for(const label of scene.choices){
+  if(!readonly&&last&&scene&&!scene.end)for(const label of scene.choices){
    const button=document.createElement('button')
    button.type='button';button.textContent=label;button.disabled=pending
    button.onclick=()=>{$('stageInput').value=label;$('stageInput').focus()}
@@ -69,7 +71,7 @@ export function theatre(call,afterClose){
  form.onsubmit=async e=>{
   e.preventDefault()
   const wish=$('stageInput').value.trim()
-  if(!wish||pending||scene?.end)return
+  if(readonly||!wish||pending||scene?.end)return
   pending=true;paint()
   $('stageInput').disabled=true
   $('stageNotice').textContent='正在推演人物行动、审查剧情并编排演出…'
@@ -84,23 +86,45 @@ export function theatre(call,afterClose){
  dialog.oncancel=e=>{e.preventDefault();if(!pending)$('stageExit').click()}
  $('stageExit').onclick=async()=>{
   if(pending)return
-  if(mode==='side'&&frames.length&&!confirm('退出将结束这段临时插曲，原作和存档均不变。'))return
+  if(!readonly&&mode==='side'&&frames.length&&!confirm('退出将结束这段临时插曲，原作和存档均不变。'))return
   pending=true;clearTimeout(timer)
   try{
-   if(mode==='side')await call({...ref,action:'play-close'})
+   if(!readonly&&mode==='side')await call({...ref,action:'play-close'})
   }catch(err){$('stageNotice').textContent=err.message}
   finally{
    release();dialog.close();pending=false
-   if(mode==='after')await afterClose(ref.world,roster[0])
+   if(!readonly&&mode==='after')await afterClose(ref.world,roster[0])
   }
  }
+ async function download(kind){
+  if(readonly||pending||!current())return
+  const title=$('gwlTitle').value.trim()||current().scene
+  const summary=$('gwlSummary').value.trim()
+  pending=true;paint()
+  try{
+   const {content}=await call({...ref,action:'gwl-export',kind,title,summary,cursor:at})
+   const url=URL.createObjectURL(new Blob([content],{type:'application/octet-stream'}))
+   const a=document.createElement('a')
+   a.href=url;a.download=title.replace(/[^a-zA-Z0-9_一-龥-]/g,'_').slice(0,55)+'-'+kind+'.gwl'
+   a.click();setTimeout(()=>URL.revokeObjectURL(url),10000)
+   $('stageNotice').textContent=kind==='save'?'已生成私人存档，请妥善保管。':'已生成分享剧情，发布前请核对对白和授权。'
+  }catch(e){$('stageNotice').textContent=e.message}
+  finally{pending=false;paint()}
+ }
+ $('gwlSave').onclick=()=>download('save')
+ $('gwlStory').onclick=()=>download('story')
  return function open(opts){
+  readonly=!!opts.readonly
+  $('gwlExport').open=false
+  $('gwlTitle').value=opts.title||''
+  $('gwlSummary').value=''
   ref=opts.ref;mode=opts.mode;roster=opts.actors;brief=opts.brief||''
   scene=null;frames=[];at=0
   for(const turn of opts.turns||[])add(turn)
-  at=Math.max(0,frames.length-1)
+  at=opts.cursor??Math.max(0,frames.length-1)
   $('stageInput').value=opts.wish||''
   $('stageNotice').textContent=mode==='side'?'临时插曲 · 退出即结束，闲置两小时失效。':'后日谈 · 每轮通过审查后自动保存。'
+  if(readonly)$('stageNotice').textContent='只读回放 · 不会写入存档或调用模型。'
   $('stageAuto').checked=false
   dialog.showModal();paint();dialog.scrollTop=0
  }
