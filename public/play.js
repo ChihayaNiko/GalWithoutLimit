@@ -5,6 +5,18 @@ export function theatre(call,afterClose){
  const urls=new Map()
  let readonly,rescue,ref,mode,scene,roster,brief,frames=[],at=0,pending=false,timer
  let lastPosition,queued=Promise.resolve(),ticket
+ let startedAt
+ function countTime(){
+  if(startedAt!=null&&mode==='after'&&!readonly&&ref?.world){
+   const key='gal.duration.'+ref.world
+   try{localStorage.setItem(key,Number(localStorage.getItem(key)||0)+performance.now()-startedAt)}catch{}
+  }
+  startedAt=null
+ }
+ document.addEventListener('visibilitychange',()=>{
+  if(document.hidden)countTime()
+  else if(dialog.open)startedAt=performance.now()
+ })
  const current=()=>frames[at]
  function remember(){
   if(readonly||mode!=='after'||!current()||pending)return
@@ -20,6 +32,7 @@ export function theatre(call,afterClose){
  function release(){
   music.pause();music.removeAttribute('src')
   for(const url of urls.values())URL.revokeObjectURL(url)
+  $('mediaFiles').value=''
   urls.clear();$('stageFiles').value=''
  }
  function asset(img,...names){
@@ -34,6 +47,72 @@ export function theatre(call,afterClose){
   for(const [i,line] of turn.lines.entries())frames.push({...line,...p.cues[i],scene:p.scene,mood:p.mood})
   scene=turn
  }
+ const ensemble=$('ensemble'),stage=$('stage'),log=$('backlog')
+ const glass=stage.querySelector('.glass')
+ function characters(frame){
+  const names=Array.from(new Set([...(roster||[]),frame?.speaker])).filter(n=>n&&n!=='旁白')
+  const visible=names.filter(n=>urls.has(n)||urls.has(n+'-'+frame?.expression)&&n===frame?.speaker)
+  if(visible.length>3&&visible.indexOf(frame?.speaker)>=3)visible[2]=frame.speaker
+  const actors=visible.slice(0,3)
+  for(const [i,name] of actors.entries()){
+   const img=ensemble.children[i]||document.createElement('img')
+   const speaking=name===frame?.speaker
+   const url=(speaking&&urls.get(name+'-'+frame.expression))||urls.get(name)
+   if(img.src!==url)img.src=url
+   img.alt=name
+   img.classList.toggle('quiet',actors.includes(frame?.speaker)&&!speaking)
+   if(!img.isConnected)ensemble.append(img)
+  }
+  while(ensemble.childElementCount>actors.length)ensemble.lastChild.remove()
+ }
+ function toggleGlass(){
+  glass.hidden=!glass.hidden
+  $('hideGlass').textContent=glass.hidden?'显示对白':'隐藏对白'
+ }
+ $('hideGlass').onclick=toggleGlass
+ $('logToggle').onclick=()=>{
+  clearTimeout(timer)
+  $('stageAuto').checked=false
+  const root=$('logLines')
+  root.replaceChildren()
+  for(const frame of frames.slice(0,at+1)){
+   const line=document.createElement('p'),name=document.createElement('b')
+   name.textContent=frame.speaker
+   line.append(name,document.createTextNode(frame.text))
+   root.append(line)
+  }
+  if(!root.children.length)root.textContent='开场后，读过的对白会保存在这里。'
+  dialog.scrollTop=0
+  log.hidden=false
+  root.scrollTop=root.scrollHeight
+  $('logClose').focus()
+ }
+ $('logClose').onclick=()=>{log.hidden=true;$('logToggle').focus()}
+ $('fullscreen').onclick=async()=>{
+  try{
+   if(document.fullscreenElement)await document.exitFullscreen()
+   else await dialog.parentElement.requestFullscreen()
+  }catch{dialog.classList.toggle('expanded');$('fullscreen').textContent=dialog.classList.contains('expanded')?'还原':'全屏'}
+ }
+ document.addEventListener('fullscreenchange',()=>{
+  dialog.classList.toggle('expanded',!!document.fullscreenElement)
+  $('fullscreen').textContent=document.fullscreenElement?'还原':'全屏'
+ })
+ dialog.addEventListener('keydown',e=>{
+  if(!log.hidden){if(e.key==='Escape'){e.preventDefault();$('logClose').click()}return}
+  if(e.altKey||e.ctrlKey||e.metaKey||e.target.matches('input,textarea,select')||pending)return
+  if(e.key==='ArrowLeft')$('stagePrev').click()
+  else if(e.key==='ArrowRight'||e.key===' ')$('stageNext').click()
+  else if(e.key.toLowerCase()==='h')toggleGlass()
+  else return
+  e.preventDefault()
+ })
+ stage.onclick=e=>{
+  if(e.target.closest('button,input,label,select'))return
+  if(glass.hidden)toggleGlass()
+  else $('stageNext').click()
+ }
+ $('pace').onchange=paint
  function paint(){
   clearTimeout(timer)
   remember()
@@ -45,18 +124,21 @@ export function theatre(call,afterClose){
   $('stageText').scrollTop=0
   $('stageCount').textContent=f?(at+1)+' / '+frames.length:''
   asset($('stageBg'),f?.scene)
-  asset($('stageActor'),f?.speaker+'-'+f?.expression,f?.speaker)
+  characters(f)
   const track=urls.get('bgm-'+f?.mood)
   if(track&&music.src!==track){music.src=track;music.play().catch(()=>{})}
   if(!track){music.pause();music.removeAttribute('src')}
   music.hidden=!track
+  dialog.classList.toggle('waiting',pending)
   $('stagePrev').disabled=pending||at===0
   $('stageNext').disabled=pending||!f||last
   $('stageExit').disabled=pending
   $('stageSend').disabled=pending||!last&&!!f
   $('gwlExport').hidden=(readonly&&!rescue)||!f
   $('gwlSave').disabled=$('gwlStory').disabled=pending
+  $('cloudWarning').hidden=readonly||$('cloudWarning').dataset.offline!=='true'
   $('stageControls').hidden=readonly||!!f&&(!last||scene.end)
+  dialog.classList.toggle('reading',$('stageControls').hidden)
   $('stageChoices').replaceChildren()
   if(!readonly&&last&&scene&&!scene.end)for(const label of scene.choices){
    const button=document.createElement('button')
@@ -66,17 +148,17 @@ export function theatre(call,afterClose){
   }
   if(last&&scene?.end)$('stageCount').textContent+=' · 本篇完'
   if(f&&!last&&$('stageAuto').checked&&!pending)
-   timer=setTimeout(()=>{at++;paint()},Math.max(1800,Array.from(f.text).length*160)+f.pause)
+   timer=setTimeout(()=>{at++;paint()},Math.max(1200,Array.from(f.text).length*Number($('pace').value))+(f.pause||0))
  }
- $('stageFiles').onchange=()=>{
-  const files=Array.from($('stageFiles').files)
+ $('stageFiles').onchange=()=>loadFiles(Array.from($('stageFiles').files))
+ function loadFiles(files){
   release()
   for(const file of files){
    if(!/^(image\/(png|jpeg|webp)|audio\/(mpeg|ogg|wav|mp4))$/.test(file.type))continue
    const key=file.name.replace(/\.[^.]+$/,'')
    if(!urls.has(key))urls.set(key,URL.createObjectURL(file))
   }
-  paint()
+  if(dialog.open)paint()
  }
  $('stagePrev').onclick=()=>{if(at>0){at--;paint()}}
  $('stageNext').onclick=()=>{if(at+1<frames.length){at++;paint()}}
@@ -84,9 +166,10 @@ export function theatre(call,afterClose){
  form.onsubmit=async e=>{
   e.preventDefault()
   const wish=$('stageInput').value.trim()
-  if(readonly||!wish||pending||scene?.end)return
+  if(readonly||!wish||pending||scene?.end||at<frames.length-1)return
   pending=true;paint()
   $('stageInput').disabled=true
+  $('stageSend').textContent='生成中…'
   $('stageNotice').textContent='正在推演人物行动、审查剧情并编排演出…'
   try{
    await queued
@@ -97,18 +180,22 @@ export function theatre(call,afterClose){
    $('stageInput').value=''
    $('stageNotice').textContent=mode==='after'?'本轮已保存。':'插曲仅在本次会话中保留。'
   }catch(err){$('stageNotice').textContent=err.message}
-  finally{pending=false;$('stageInput').disabled=false;paint();dialog.scrollTop=0}
+  finally{pending=false;$('stageInput').disabled=false;$('stageSend').textContent='发送并游玩 →';paint();dialog.scrollTop=0}
  }
  dialog.oncancel=e=>{e.preventDefault();if(!pending)$('stageExit').click()}
  $('stageExit').onclick=async()=>{
   if(pending)return
   if(!readonly&&mode==='side'&&frames.length&&!confirm('退出将结束这段临时插曲，原作和存档均不变。'))return
+  countTime()
   pending=true;clearTimeout(timer)
   try{
    await queued
    if(!readonly&&mode==='side')await call({...ref,action:'play-close'})
   }catch(err){$('stageNotice').textContent=err.message}
   finally{
+   if(document.fullscreenElement===dialog.parentElement)await document.exitFullscreen().catch(()=>{})
+   dialog.classList.remove('expanded')
+   $('fullscreen').textContent='全屏'
    release();dialog.close();pending=false
    if(!readonly&&mode==='after')await afterClose(ref.world,roster[0])
   }
@@ -133,6 +220,7 @@ export function theatre(call,afterClose){
  $('gwlStory').onclick=()=>download('story')
  return function open(opts){
   lastPosition=null;ticket=null
+  log.hidden=true;glass.hidden=false;$('hideGlass').textContent='隐藏对白'
   readonly=!!opts.readonly
   rescue=readonly&&!!opts.rescue
   $('gwlExport').open=false
@@ -146,6 +234,7 @@ export function theatre(call,afterClose){
   $('stageNotice').textContent=mode==='side'?'临时插曲 · 退出即结束，闲置两小时失效。':'后日谈 · 每轮通过审查后自动保存。'
   if(readonly)$('stageNotice').textContent='只读回放 · 不会写入存档或调用模型。'
   $('stageAuto').checked=false
-  dialog.showModal();paint();dialog.scrollTop=0
+  if($('mediaFiles').files.length)loadFiles(Array.from($('mediaFiles').files))
+  dialog.showModal();startedAt=performance.now();paint();dialog.scrollTop=0
  }
 }

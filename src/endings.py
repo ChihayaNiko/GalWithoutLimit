@@ -26,6 +26,8 @@ MARKER = re.compile(
 
 
 def discover(book, legacy=False):
+    if legacy and set(book) == {DEMO} and book[DEMO]:
+        return [dict(key=DEMO, title="潮汐电台", who="", n=len(book[DEMO]), kind="试玩终幕")]
     result = []
     for key, rows in book.items():
         if not rows or key == DEMO:
@@ -52,7 +54,7 @@ def discover(book, legacy=False):
 def describe(book, knowledge, key, n):
     if (
         not isinstance(key, str)
-        or key == DEMO
+        or (key == DEMO and len(book) != 1)
         or key not in book
         or type(n) != int
         or not 1 <= n <= len(book[key])
@@ -60,7 +62,7 @@ def describe(book, knowledge, key, n):
         raise ValueError("结局场景或截止行已失效，请刷新。")
     rows = book[key][:n]
     cast = Counter(w for w, _ in rows if w not in EXCLUDED)
-    notes = knowledge.read(key, n, limit=40, book=book)
+    notes = [] if key == DEMO else knowledge.read(key, n, limit=40, book=book)
     points = []
     for kind in ("事件", "关系", "变化"):
         item = next((v for v in notes if v["kind"] == kind), None)

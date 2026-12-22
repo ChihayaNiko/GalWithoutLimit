@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="/play.css">
-<title>本地游戏续写 · GalWithoutLimit</title>
+<title>我的游戏 · GalWithoutLimit</title>
 <style>
 *{box-sizing:border-box}body{margin:4vh auto;padding:0 20px 8vh;max-width:850px;background:#f6f3ed;color:#34302e;font:16px/1.75 system-ui}
 header,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
@@ -16,18 +16,49 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 #afterBox select{max-width:100%}#endingList{width:100%}
 #afterBox label{display:block}#afterBox .row{margin-top:10px}
 </style>
-<header><b>GalWithoutLimit</b><small>Qwen · 本地建库　 /　DeepSeek · 分析、决策、续写与审查</small></header>
-<h1>本地游戏续写</h1>
-<section><div class="row"><label>我的游戏 <select id="games"></select></label><button id="rescan">重新扫描</button></div>
+
+<link rel="stylesheet" href="/library.css">
+<body data-view="home">
+<header><button data-go="home" class="brand"><span>✦</span> GalWithoutLimit</button>
+<nav><button data-go="home">游戏库</button><button data-go="gwl">GWL 管理</button><button data-go="settings">设置</button></nav></header>
+<main>
+<div id="library" data-panel="home">
+<div class="row"><h1>我的游戏</h1><button class="primary" data-go="add">＋ 添加游戏</button></div>
+<input id="filterGames" type="search" placeholder="搜索游戏" aria-label="搜索游戏" hidden><div id="shelf"></div><p id="noResults" hidden>没有匹配的游戏。</p>
+<div class="row"><h2>最近游玩</h2><button class="link" data-go="saves">我的扩展剧情 →</button></div>
+<div id="recent"></div>
+<button class="import" data-go="gwl"><b>↓　导入 GWL</b><span>游戏资料包、私人存档与剧情回放</span><i>→</i></button>
+</div>
+<div data-panel="add" hidden><button class="link" data-go="home">← 返回游戏库</button><h1>添加游戏</h1><section>
 <p><button id="exe" class="primary">添加游戏 EXE</button> <button id="folder">仅导入剧本目录</button></p>
 <small>选择实际显示游戏窗口的程序，不会启动它。登记后自动扫描所在目录，游戏运行时识别窗口对白。两种模式均扫描可读剧本和 XP3 内的文本。目录模式不观察窗口。</small>
-<div id="report"></div>
+<p>只读取本地游戏，不改动原作文件或存档。</p></section></div>
+<div data-panel="detail" hidden>
+<button class="link" data-go="home">← 返回游戏库</button>
+<div id="banner"><small id="gameLabel"></small><h1 id="gameTitle"></h1><span id="gameState"></span></div>
+<div class="row bannerActions"><button id="sampleRead" hidden>▷ 试玩原文</button><button id="quickContinue" class="primary" hidden>继续游玩</button>
+<label class="coverPicker">更换封面<input id="coverFile" type="file" accept="image/jpeg,image/png,image/webp" hidden></label>
+<button id="resetCover" class="link" hidden>恢复默认</button></div>
+<div class="modes">
+<button data-go="side"><span>01　/　SIDE STORY</span><b>即时插曲　↗</b>从当前进度开始，退出即结束</button>
+<button data-go="after"><span>02　/　AFTER STORY</span><b>结局后日谈　↗</b>选择一个结局，开启独立存档</button>
+</div>
+<div class="tools"><button data-go="saves">我的存档</button><button data-go="cast">人物档案</button><button data-go="info">游戏资料</button><button data-go="media">素材管理</button><button data-go="gwl">GWL 管理</button><button data-go="dev">开发者工具</button></div>
+</div>
+<div data-panel="side after saves cast info media gwl settings dev" hidden>
+<div class="row"><button class="link" data-go="detail">← 游戏详情</button><label>当前游戏　<select id="games"></select></label></div>
+<h1 id="heading" tabindex="-1"></h1></div>
+<div data-panel="settings" hidden>
+<section><h2>模型配置</h2><p id="modelState"></p><small>云端生成使用 DeepSeek。请在本地服务配置 DEEPSEEK_API_KEY 后重启。游戏资料包可直接导入，无需运行千问。</small></section>
+<section><h2>播放器</h2><div class="row"><label>文字大小　<select id="fontSize"><option value="18">小</option><option value="21" selected>标准</option><option value="26">大</option></select></label>
+<label>音乐音量　<input type="range" id="volume" min="0" max="100" value="70"></label></div></section>
 <details id="storagePanel"><summary>本地存储与备份</summary>
 <p>备份包含本游戏的全部世界线、已同步草稿、路线和 OCR 记录，不含素材或模型。恢复操作写入新目录。</p>
 <div class="row"><button id="storageBackup">创建本地备份</button><button id="relinkGame">重新关联安装位置</button></div>
 <small id="backupResult" style="overflow-wrap:anywhere" role="status"></small></details>
-<div id="storageError" role="alert"></div></section>
-<section id="gwlBox">
+<div class="tools"><button data-go="media">素材管理</button><button data-go="dev">开发者工具</button></div></div>
+<div data-panel="info" hidden><section><div class="row"><div id="report"></div><button id="rescan">重新扫描</button></div></section></div>
+<div data-panel="gwl" hidden><section id="gwlBox">
 <div class="row"><h2>随身剧情 · GWL</h2><button id="gwlOpen">打开 .gwl 文件</button></div>
 <div class="row"><button id="gwlKnowledge">导出游戏资料包</button></div>
 <small>没有本地千问？先选择并扫描对应游戏，再打开他人导出的 .gwl 资料包。查看笔记和人物档案无需模型，生成新剧情仍需 DeepSeek。资料包可能含剧透。</small>
@@ -39,25 +70,40 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <div id="gwlReview" hidden><p id="gwlInfo"></p>
 <div class="row"><button id="gwlWatch">只读回放</button><button class="primary" id="gwlResume">导入并继续</button><button id="gwlCancel">取消</button></div></div>
 </section>
-<section id="playBox">
-<div class="row"><h2>即时插曲</h2><button class="primary" id="sideStart">从此处开场 →</button></div>
-<p id="playPoint">请在下方定位到已读的剧情行。</p>
-<small>使用下方已确认的剧情进度。退出即结束，不改变游戏和世界线。可在这里选择本轮人物。</small>
-<div class="row"><label>同场人物（最多三人） <select id="playCast" multiple size="3"></select></label>
-<button id="continueAfter" hidden>继续本线后日谈 →</button></div></section>
+</div>
+<div data-panel="media" hidden><section><h2>本地演出素材</h2><p>选择本次游玩要用的立绘、背景和音乐。素材只在本页使用，切换作品或退出播放器时清空。</p>
+<small>仅在本页读取。背景用场景名，人物图用人物名或「人物名-表情」，音乐用 bgm-calm、bgm-rain、bgm-night 或 bgm-warm。支持 PNG、JPEG、WebP、MP3、OGG 和 WAV。</small>
+<input type="file" multiple id="mediaFiles" accept="image/png,image/jpeg,image/webp,audio/*"></section></div>
+<div data-panel="saves" hidden>
+<div class="row"><span id="saveCount"></span><button data-go="after">＋ 新建后日谈</button></div>
+<div id="saveGrid"></div>
+<dialog id="renameDialog"><form method="dialog" id="renameForm"><h2>重命名存档</h2>
+<input id="saveName" required maxlength="60" aria-label="存档名"><p class="row"><button type="button" id="renameCancel">取消</button><button class="primary" id="renameConfirm">保存</button></p></form></dialog>
+</div>
+<div data-panel="side" hidden><section id="playBox">
+<div class="row"><h2>当前进度</h2><button class="link" id="adjustPoint">调整位置 ↓</button></div>
+<p id="playPoint">请定位到已读的剧情行。</p>
+<h3>同场人物　<small id="castCount"></small></h3>
+<select id="playCast" multiple hidden aria-label="同场人物"></select><div id="castChips"></div>
+<label>想体验的插曲<textarea id="sideWish" rows="3" maxlength="500" placeholder="例如，放学后一起去海边，听听电台里传来的声音。"></textarea></label>
+<div class="row"><small>退出后结束，不改动原作和存档。</small><button class="primary" id="sideStart">进入插曲 →</button></div>
+</section></div>
+
 <dialog id="theatre" aria-labelledby="stageTitle">
 <div id="stage">
-<img id="stageBg" alt="" hidden><img id="stageActor" alt="" hidden>
-<div class="row"><b id="stageTitle"></b><button id="stageExit">退出</button></div>
+<img id="stageBg" alt="" hidden><div id="ensemble"></div>
+<div class="row"><b id="stageTitle"></b><div class="stageTools"><button id="logToggle">历史</button><button id="hideGlass">隐藏对白</button><button id="fullscreen">全屏</button><button id="stageExit">退出</button></div></div>
 <div class="glass"><div class="row"><b id="stageName"></b><small id="stageCount"></small></div>
 <p id="stageText" aria-live="polite"></p>
 <div class="row"><button id="stagePrev">上一句</button><label><input type="checkbox" id="stageAuto"> 自动播放</label><button id="stageNext">下一句 ›</button></div></div>
 </div>
+<aside id="backlog" hidden><div class="row"><b>对白历史</b><button id="logClose">返回</button></div><div id="logLines"></div></aside>
 <form id="stageForm">
 <div id="stageControls"><div id="stageChoices"></div>
 <textarea id="stageInput" rows="2" maxlength="500" required placeholder="你想说什么，或者试着做什么？" aria-label="自由行动"></textarea>
 <div class="row"><small>将行动、相关原作片段、人物档案、知情限制和近期剧情发给 DeepSeek。每轮会多次调用并计费。</small><button class="primary" id="stageSend">发送并游玩 →</button></div></div>
-<div id="stageNotice" role="status"></div>
+<div id="stageNotice" role="status"></div><small id="cloudWarning" hidden>当前没有配置 DeepSeek。可浏览和回放已有剧情，生成新剧情需先配置密钥。</small>
+<div id="stagePreferences"><label>自动播放速度 <select id="pace"><option value="220">慢</option><option value="140" selected>标准</option><option value="65">快</option></select></label><small>← → 翻页　空格推进　H 隐藏对白</small></div>
 <details id="gwlExport" hidden><summary>导出 .gwl · GZIP 压缩 · 不含素材</summary>
 <label>剧情标题 <input type="text" id="gwlTitle" maxlength="80" placeholder="给这段剧情起个名字"></label>
 <p><label>分享简介（选填）<input type="text" id="gwlSummary" maxlength="500"></label></p>
@@ -68,39 +114,43 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <small>仅在本页读取。背景用场景名，人物图用人物名或「人物名-表情」，音乐用 bgm-calm、bgm-rain、bgm-night 或 bgm-warm。支持 PNG、JPEG、WebP、MP3、OGG 和 WAV。</small>
 <input type="file" multiple id="stageFiles" accept="image/png,image/jpeg,image/webp,audio/*"></details>
 <audio id="stageMusic" hidden controls loop></audio></form></dialog>
-<section id="afterBox">
-<div class="row"><h2>从结局开始 · 后日谈</h2><button id="browseEnds" class="primary">选择结局</button></div>
-<small>不用重玩。选定一条线的终幕，另开存档。想从任意进度续写，继续使用下方的定位与世界线。</small>
+<div data-panel="after" hidden><section id="afterBox">
+<div class="row"><h2>选择故事起点</h2><button id="browseEnds" class="primary">选择结局</button></div>
+<small>选择结局后会显示终幕原文，可能包含剧透。每次开场都会新建独立存档。</small>
 <div id="endPanel" hidden>
 <p id="endingCount"></p>
 <label>路线与结局<select id="endingList"></select></label>
 <div id="endCard" hidden>
 <div class="row"><label>视角人物 <select id="endingWho"></select></label><small id="endLocation"></small></div>
-<pre id="endEvidence"></pre>
+<details><summary>核对终幕原文</summary><pre id="endEvidence"></pre></details><details><summary>使用 DeepSeek 分析结局</summary>
 <div class="row"><button id="deepEnd">分析当前结局</button><button id="allEnds">逐条分析已列路线</button></div>
-<small>上述分析会向 DeepSeek 分线发送终幕笔记和末尾最多 4,000 字，每条线单独计费。摘要仅缓存在本浏览器。</small>
+<small>上述分析会向 DeepSeek 分线发送终幕笔记和末尾最多 4,000 字，每条线单独计费。摘要仅缓存在本浏览器。</small></details>
 <label>结局前情 · 可修改<textarea id="endBrief" maxlength="1200" rows="4"></textarea></label>
 <label>想看的后续<textarea id="endWish" rows="2" maxlength="500" placeholder="例如，一年后两人回到初遇的地方，兑现当时的约定。"></textarea></label>
 <div class="row"><button id="localEnd">只建立结局存档</button><button id="playEnd" class="primary">准备后日谈 →</button></div>
 <small>每次新建独立结局存档。进入播放器后，点击发送才生成剧情并自动保存。</small>
 </div></div></section>
-<section><div class="row"><b id="agent">检查剧情读取 Agent…</b><button id="pause">暂停观察</button></div>
+</div>
+<div data-panel="side dev info" hidden><section id="observer"><div class="row"><b id="agent">检查剧情读取 Agent…</b><button id="pause">暂停观察</button></div>
 <progress id="progress" style="width:100%;accent-color:#77364a"></progress>
 <div class="row" id="resumeBox"><small id="position"></small><button class="primary" id="resume" hidden>继续上次进度</button></div>
 <small>自动模式仅在服务运行时观察已登记的游戏窗口。识别到的新对白会保存在本机，不保存截图，不调用云端。读档后请核对最后匹配的位置。</small></section>
+</div>
+<div data-panel="side dev" hidden>
 <section>
 <div class="row"><label>世界线存档 <select id="world"></select></label><button id="reloadWorld">重新载入</button></div>
-<details id="createBox"><summary>新建世界线 · 跨章记忆</summary>
+<div data-panel="dev" hidden><details id="createBox"><summary>新建世界线 · 跨章记忆</summary>
 <p>按下方所选路线生成可编辑的剧情图，或粘贴 JSON。请拆开同文件中的互斥段落，核对行号、分支和知情人。新存档从起点首行开始。</p>
 <button id="template">从当前路线或场景生成</button>
 <textarea id="graph" rows="9" aria-label="剧情图 JSON"></textarea>
 <small>分支写入 next，例如 [{"id":"meet","label":"赴约","to":"2"}]。在结局 facts 中填写关系，例如 [{"line":8,"pair":["主角","A"],"text":"恋人","known":["A","主角"]}]。</small>
 <div class="row"><input id="worldName" maxlength="60" placeholder="存档名"><button class="primary" id="createWorld">建立存档</button></div></details>
+</div>
 <div id="progressBox" hidden><p id="worldStatus"></p>
 <div id="worldAdvance"><label>确认读至第 <input type="number" id="worldEnd"> 行</label> <button id="advance">记录进度</button></div>
 <div id="worldNext"><select id="worldEdge" aria-label="下一步"></select> <button id="chooseEdge">确认选择</button></div>
 <small id="worldLock"></small><details><summary>查看经过的节点、选择与已揭示事实</summary><pre id="worldSteps"></pre></details>
-<div class="row"><label>回到 <select id="worldAt"></select></label><input id="newName" maxlength="60" placeholder="新存档名"><button id="forkWorld">从这里分支</button></div>
+<div data-panel="dev" hidden><div class="row"><label>回到 <select id="worldAt"></select></label><input id="newName" maxlength="60" placeholder="新存档名"><button id="forkWorld">从这里分支</button></div>
 <details id="builder"><summary>世界快照 · Agent 3</summary>
 <p>仅供作者使用，可能包含角色尚未知晓的内容。按当前进度整理，不改动存档。</p>
 <div class="row"><button id="buildOffline">整理本线记录</button>
@@ -113,10 +163,12 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <p>仅发送下列最多 24 条记录及整合指令，可能含人物秘密和续写正文。多次请求会消耗 API 额度。</p>
 <pre id="cloudEvidence" style="max-height:16rem;overflow:auto;white-space:pre-wrap"></pre>
 <button id="buildCloud">确认发送并归纳</button></details></div></details>
-<button id="deleteWorld">删除本世界线</button></div>
+<button id="deleteWorld">删除本世界线</button></div></div>
 </section>
-<div class="row" id="manual"><select id="scene" aria-label="场景"></select><label>读到第 <input type="number" min="1" id="line" value="1"> 行 <span id="max"></span></label><button id="read">定位</button></div>
-<section id="routes">
+</div>
+<div data-panel="side dev" hidden><section id="pointEditor"><h2>手动定位</h2><div class="row" id="manual"><select id="scene" aria-label="场景"></select><label>读到第 <input type="number" min="1" id="line" value="1"> 行 <span id="max"></span></label><button id="read">定位</button></div></section>
+</div>
+<div data-panel="dev" hidden><section id="routes">
 <div class="row"><label>人物记忆范围 <select id="route"></select></label><small id="routeHint"></small></div>
 <details><summary>设置剧情顺序与人物别名</summary>
 <label>路线名 <input id="routeName" maxlength="60" placeholder="例如 夏日线"></label>
@@ -127,16 +179,22 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <small>请只合并已确认的身份。单场景模式不使用这些设置。路线和别名按游戏保存在本机数据库，修改后独立保存续写进度。</small>
 <div class="row"><button id="applyRoute" class="primary">保存并应用</button><button id="deleteRoute">删除所选路线配置</button></div>
 </details></section>
-<details id="locateFile"><summary>根据游戏观察记录定位</summary><input id="file" type="file" accept=".json"><small>选择观察器生成的 timeline.json，仅在本机匹配。</small></details>
-<section><div class="row"><h2 id="work">当前场景</h2><small>最近 12 行</small></div><p id="context"></p>
+</div>
+<div data-panel="side dev" hidden><details id="locateFile"><summary>根据游戏观察记录定位</summary><input id="file" type="file" accept=".json"><small>选择观察器生成的 timeline.json，仅在本机匹配。</small></details>
+</div>
+<div data-panel="cast dev" hidden><section><div class="row"><h2 id="work">当前场景</h2><small>最近 12 行</small></div><p id="context"></p>
 <div class="row"><label>人物 <select id="who"></select></label><button id="analyze" class="primary" disabled>用 DeepSeek 深度分析</button></div><small>点击分析会把人物名、筛选后的本人台词和可见记忆发给 DeepSeek，使用 API 额度。仅定位或查看档案不会发送。</small></section>
-<details id="lookup" hidden><summary>检索本游戏的向量库 · 仅本地</summary>
+</div>
+<div data-panel="dev" hidden><details id="lookup" hidden><summary>检索本游戏的向量库 · 仅本地</summary>
 <small id="scope">只搜索当前文件或场景中截至所选行的完整片段，每段最多六行。</small>
 <div class="row"><input id="query" maxlength="200" placeholder="输入情节或一句话" aria-label="查询剧情"><button id="search">搜索记忆</button></div>
 <p id="matches" style="white-space:pre-wrap"></p></details>
+</div>
+<div data-panel="cast info dev" hidden><p id="noKnowledge" hidden>还没有可用的游戏资料。可在 GWL 管理中导入对应的资料包。</p>
 <section id="knowledge" hidden>
-<div class="row"><h2>剧情知识库</h2><button id="extract">暂停分析</button></div>
+<div data-panel="dev" hidden><div class="row"><h2>剧情知识库</h2><button id="extract">暂停分析</button></div>
 <small id="queue"></small>
+</div>
 <details id="dossier"><summary>角色档案 · 当前人物与已读进度</summary>
 <small>本地模型推断，按时间排列。展开条目核对原文。未知信息和秘密仅供作者查看。</small>
 <div id="portrait"></div></details>
@@ -145,7 +203,8 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <div id="cards"></div>
 <small>以上为本地分析或导入的资料，按片段完成进度展示最近 60 条。点击标题可核对原文。</small>
 </details></section>
-<section id="branches" hidden>
+</div>
+<div data-panel="dev" hidden><section id="branches" hidden>
 <div id="legacyBranch"><div class="row"><h2>续写分支</h2><select id="branch" aria-label="切换存档"></select></div>
 <small id="branchInfo"></small>
 <div class="row"><label>回到 <select id="at"></select></label><input id="branchName" maxlength="48" placeholder="新分支名称"><button id="fork">从这里分支</button></div>
@@ -173,8 +232,11 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <p id="issues" role="status" style="white-space:pre-wrap"></p>
 <button id="review">用 DeepSeek 审查并入档</button></details>
 <div class="row"><button id="go" class="primary">发送并生成后续</button><button id="clear">清除当前存档</button></div></section></div>
+</div>
+<div id="storageError" role="alert"></div></main>
 <div id="status" role="status"></div>
 <script type="module">
+import {libraryUI} from './library.js'
 import {editorStorage} from './storage.js'
 import {theatre} from './play.js'
 import {linearGraph,displayWorld} from './worldlines.js'
@@ -182,6 +244,14 @@ import {decode,encode,fork,timeline} from './evolution.js'
 const $=id=>document.getElementById(id)
 const scene=$('scene'),line=$('line'),who=$('who'),brief=$('brief'),wish=$('wish')
 let game='',info,turns=[],index=0,busy=false,ready=false
+const ui=libraryUI((id,view='detail',savedId)=>run('切换游戏…',async()=>{
+ if(id!==game)await loadGame(id)
+ ui.show(view)
+ if(savedId&&Array.from($('world').options).some(o=>o.value===savedId)){
+  await openWorld(savedId)
+  if(world.afterStory)await launchPlay('after',world.turns.length?'':wish.value,world.turns.length?'':brief.value)
+ }
+}))
 const status=s=>$('status').textContent=s
 let routes=[],route=null,world=null,preview=null
 const disk=editorStorage(call,()=>game,message=>$('storageError').textContent=message)
@@ -193,7 +263,7 @@ $('storageBackup').onclick=()=>run('正在备份…',async()=>{
 })
 $('relinkGame').onclick=()=>run('核对游戏目录…',async()=>{
  const result=await call({action:'relink'})
- if(result.game)await loadGame(result.game)
+ if(result.game){await loadGame(result.game);ui.show('detail')}
 })
 function showRoutes(selected){
  routes=JSON.parse(disk.get('gal.routes.'+game)||'[]')
@@ -260,14 +330,17 @@ async function call(body){
 async function run(message,fn){
  if(busy)return
  busy=true;status(message)
- document.querySelectorAll('input,select,textarea,button').forEach(e=>e.disabled=true)
+ document.querySelectorAll('input,select,textarea,button').forEach(e=>{if(!e.closest('#theatre'))e.disabled=true})
  try{await fn();status('')}catch(e){status(e.message)}
  finally{
  busy=false
- document.querySelectorAll('input,select,textarea,button').forEach(e=>e.disabled=false)
+ document.querySelectorAll('input,select,textarea,button').forEach(e=>{if(!e.closest('#theatre'))e.disabled=false})
  $('analyze').disabled=!ready||!info?.cloud
  for(const id of ['go','decide','review'])$(id).disabled=!info?.cloud
  $('read').disabled=!scene.value
+ $('sideStart').disabled=!ready
+ $('sampleRead').hidden=!!game||$('games').selectedOptions[0]?.text!=='原创示例'||!ready||scene.value!==info?.demo
+ $('pointEditor').hidden=!!world
  render()
  }
 }
@@ -363,7 +436,7 @@ function render(){
 }
 function invalidate(){
  $('playPoint').textContent='请在下方定位到已读的剧情行。'
- $('playCast').replaceChildren();$('continueAfter').hidden=true
+ $('sideStart').disabled=true;$('castChips').replaceChildren();$('castCount').textContent='';$('playCast').replaceChildren()
  resetPreview();$('evolutionBody').textContent='';$('relationPlot').hidden=true;revision++;store=null;$('branches').hidden=true;clearPortrait();$('cards').replaceChildren();knowledgeRows=[];$('matches').textContent='';$('query').value='';$('lookup').hidden=true;ready=false;$('analyze').disabled=true;$('editor').hidden=true;$('context').textContent='';who.replaceChildren();turns=[];status('')}
 async function read(person,source=""){
  session=source
@@ -382,8 +455,10 @@ async function read(person,source=""){
  ready=true;restore()
  const initial=world?.turns.at(-1)?.actors||[who.value,...data.cast.filter(x=>x!==who.value).slice(0,1)]
  $('playCast').replaceChildren(...data.cast.map(x=>new Option(x,x,false,initial.includes(x))))
+ ui.cast()
+ $('sideStart').disabled=false
  $('playPoint').textContent=scene.value+' · 第 '+line.value+' 行'+(world?' · 已载入存档':route?' · '+route.name:' · 仅当前场景')+'　'+data.context.split('\n').at(-1).slice(0,64)
- $('continueAfter').hidden=!world?.afterStory
+
  await getNotes();await showPortrait()
 }
 $('search').onclick=()=>run('检索中…',async()=>{
@@ -487,6 +562,8 @@ async function refresh(change){
  if(before!==game)return
  const k=data.knowledge
  $('knowledge').hidden=!k
+ ui.update(data,info.cloud)
+ $('cloudWarning').dataset.offline=String(!info.cloud)
  if(k){
  const jobs=k.consolidation||{}
  paused=k.paused||k.stage.includes('中断')||k.stage.includes('未安装')||((k.failed||k.profile_failed||jobs.failed)&&!jobs.pending&&k.done+k.failed===k.total&&k.profiled+k.profile_failed===k.done)
@@ -494,7 +571,9 @@ async function refresh(change){
  $('extract').textContent=paused?'恢复 / 重试':'暂停分析'
  await getNotes();await showPortrait()
  }
+ $('observer').hidden=data.live===false
  $('pause').hidden=data.live===false
+ $('resumeBox').hidden=!!world||data.live===false
  $('report').textContent=game?'可读场景 '+Object.keys(data.scenes).length+' · 封包 '+(data.packed||0)+' · XP3 场景 '+(data.xp3_scenes||0)+(data.xp3_protected?' · 含未支持保护条目的包 '+data.xp3_protected:'')+(data.xp3_failed?' · XP3 读取失败 '+data.xp3_failed:'')+' · 跳过 '+(data.skipped||0):''
  if(data.scenes){
 
@@ -613,8 +692,36 @@ function resetPreview(){
  preview=null;$('previewText').textContent='';$('previewBox').hidden=true
  $('go').textContent=world?'核对记忆并准备发送':'发送并生成后续'
 }
+$('adjustPoint').onclick=()=>{const el=world?$('world'):$('scene');el.scrollIntoView({block:'center'});el.focus()}
+function saveAction(action,item,name){
+ return run('正在处理存档…',async()=>{
+  const token={world:item.id,revision:item.revision}
+  if(action==='rename'){
+   await call({...token,action:'world-rename',name,previous:item.name})
+   await listWorlds(world?.world)
+  }else if(action==='remove'){
+   if(!confirm('确认删除「'+item.name+'」？删除前会在本机备份，其他分支不受影响。'))return
+   await disk.flush()
+   await call({...token,action:'world-delete'})
+   if(world?.world===item.id){
+    await disk.set('gal.activeWorld.'+game,'')
+    await loadGame(game)
+   }else await listWorlds(world?.world)
+  }else if(action==='export'){
+   const result=await call({...token,action:'gwl-rescue'})
+   openTheatre({...result,readonly:true,rescue:true,ref:token})
+   $('gwlExport').open=true
+   $('gwlExport').scrollIntoView()
+  }else{
+   await openWorld(item.id)
+   if(world.afterStory)await launchPlay('after',world.turns.length?'':wish.value,world.turns.length?'':brief.value)
+   else ui.show('side')
+  }
+ })
+}
 async function listWorlds(id){
  const {worlds}=await call({action:'world-list'})
+ ui.saves(worlds,id,saveAction)
  $('world').replaceChildren(new Option('手动定位 · 旧版存档',''),...worlds.map(w=>new Option(w.name+' · '+w.id.slice(0,6),w.id)))
  $('rescueWorld').replaceChildren(new Option('选择要救援的存档',''),...worlds.map(w=>{
   const option=new Option(w.name+' · '+w.id.slice(0,6),w.id)
@@ -701,12 +808,17 @@ $('reloadWorld').onclick=$('world').onchange=()=>run('读取存档…',async()=>
  await loadGame(game)
 })
 async function loadGame(id){
+ resetGwl();$('gwlMessage').textContent=''
+ $('sideWish').value=''
+ $('quickContinue').hidden=true
+ $('saveGrid').replaceChildren()
  $('endPanel').hidden=true;endCards=[];endCard=null;$('endWish').value=''
  invalidate();world=null;displayWorld(null);$('graph').value='';$('worldName').value=''
  const {games}=await call({action:'games'})
  game=Object.hasOwn(games,id)?id:Object.keys(games)[0]||''
  $('games').replaceChildren(...Object.entries(games).map(([k,v])=>new Option(v,k)))
  $('games').value=game
+ ui.populate(games,game)
  $('rescan').hidden=!game
  $('relinkGame').hidden=!game
  $('backupResult').textContent=''
@@ -725,12 +837,12 @@ async function loadGame(id){
  else if(scene.value)await read(last.who,last.session)
  else $('work').textContent='等待剧本或游戏对白'
  await refresh()
- if(!info.cloud)throw Error('未配置 DeepSeek。可在本机建库和查看档案，深度分析、决策、续写与审查需要 API 密钥。')
+
 }
 $('games').onchange=()=>run('切换游戏…',()=>loadGame($('games').value))
 for(const mode of ['folder','exe'])$(mode).onclick=()=>run('请在本机窗口选择游戏…',async()=>{
  const result=await call({action:'pick',mode})
- if(result.game)await loadGame(result.game)
+ if(result.game){await loadGame(result.game);ui.show('detail')}
 })
 $('rescan').onclick=()=>run('更新剧本…',async()=>{await call({action:'rescan'});await refresh()})
 let endCards=[],endCard=null
@@ -758,7 +870,7 @@ $('browseEnds').onclick=()=>run('按路线整理结局与关系…',async()=>{
  const count=endCards.length
  const keys=Object.keys(info.scenes).filter(k=>k!==info.demo)
  for(const key of keys)endCards.push({title:key,kind:'手动指定终幕',key,n:info.scenes[key]})
- $('endingCount').textContent=keys.length?'以下包含剧透。找到 '+count+' 条路线或候选，自定义路线经确认后继承前史，其他候选仅使用终幕。也可手动指定任一场景。':'暂时没有可用剧本，请先导入游戏或等待扫描完成。'
+ $('endingCount').textContent=(keys.length||count)?'以下包含剧透。找到 '+count+' 条路线或候选，自定义路线经确认后继承前史，其他候选仅使用终幕。也可手动指定任一场景。':'暂时没有可用剧本，请先导入游戏或等待扫描完成。'
  $('endingList').replaceChildren(...endCards.map((c,i)=>new Option(c.kind+' · '+c.title,i)))
  $('allEnds').hidden=!count
  $('endPanel').hidden=false
@@ -785,7 +897,7 @@ async function startEnding(prepare){
  const c=endCard,person=$('endingWho').value
  if(!c)throw Error('请重新选择结局。')
  if(c.route&&!confirm('确认已读这条路线？将继承所列各场景，未指定截止行时按整场已读处理。\n'+c.route.scenes.map(s=>s+' · 至第 '+(c.route.limits?.[s]||info.scenes[s])+' 行').join('\n')))return
- if(prepare&&!info.cloud)throw Error('请配置 DeepSeek，或只建立结局存档。')
+
  const summary=$('endBrief').value.trim(),direction=$('endWish').value.trim()||'从原作结局之后开始，写一段符合人物关系与性格的日常后日谈。'
  save()
  const next=await call({action:'ending-start',key:c.key,n:c.n,title:c.title.slice(0,100),version:c.version,route:c.route})
@@ -794,12 +906,24 @@ async function startEnding(prepare){
  wish.value=direction
  for(const opt of $('actors').options)opt.selected=Array.from($('playCast').selectedOptions,o=>o.value).includes(opt.value)
  save();$('endPanel').hidden=true
- $('notes').scrollIntoView({block:'center'})
+ ui.show('saves')
  if(prepare)await launchPlay('after',direction,brief.value)
 }
 $('localEnd').onclick=()=>run('建立独立结局存档…',()=>startEnding(false))
 $('playEnd').onclick=()=>run('建立存档并推演人物行动…',()=>startEnding(true))
-const openTheatre=theatre(call,(id,person)=>run('载入后日谈…',()=>openWorld(id,person)))
+const openTheatre=theatre(call,(id,person)=>run('载入后日谈…',async()=>{
+ await openWorld(id,person)
+ ui.show('saves')
+}))
+$('sampleRead').onclick=()=>{
+ const lines=$('context').textContent.split('\n').filter(Boolean).map(line=>{
+  const split=line.indexOf('：')
+  return split<0?{speaker:'旁白',text:line}:{speaker:line.slice(0,split),text:line.slice(split+1)}
+ })
+ if(!lines.length)return
+ openTheatre({mode:'side',readonly:true,cursor:0,actors:[],turns:[{lines,end:true,choices:[],
+  presentation:{scene:'潮汐电台',mood:'warm',cues:lines.map(()=>({pause:0}))}}]})
+}
 let imported
 function resetGwl(){
  imported=null
@@ -878,6 +1002,7 @@ $('gwlResume').onclick=()=>run('正在导入 GWL…',async()=>{
  if(!confirm('仅导入可信的私人存档。导入不会覆盖旧记录，之后发送行动时，相关内容会提交给模型。'))return
  const opts=await call({action:'gwl-import',file:imported.payload})
  resetGwl()
+ ui.record(opts.mode,opts.ref?.world)
  openTheatre(opts)
 })
 async function launchPlay(mode,request='',summary=''){
@@ -885,10 +1010,10 @@ async function launchPlay(mode,request='',summary=''){
  const roster=Array.from($('playCast').selectedOptions,o=>o.value)
  if(!roster.length||roster.length>3)throw Error('请先选择 1–3 位同场人物。')
  const token=mode==='side'?await call({action:'play-start',...(world?ref():{key:scene.value,n:Number(line.value),route})}):ref()
+ ui.record(mode,token.world)
  openTheatre({mode,cursor:mode==='after'?world.cursor:null,actors:roster,ref:token,wish:request,brief:summary,turns:mode==='after'?world.turns:[]})
 }
-$('sideStart').onclick=()=>run('准备临时插曲…',()=>launchPlay('side'))
-$('continueAfter').onclick=()=>run('打开后日谈…',()=>launchPlay('after','',world.turns.length?'':brief.value))
+$('sideStart').onclick=()=>run('准备临时插曲…',()=>launchPlay('side',$('sideWish').value.trim()))
 await run('读取场景…' ,()=>loadGame(localStorage.getItem('gal.selected')||''))
 setInterval(()=>{if(!busy&&!document.hidden&&!$('theatre').open)refresh().catch(()=>status('本地服务连接中断'))},4000)
 </script></html>

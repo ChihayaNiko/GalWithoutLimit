@@ -333,12 +333,31 @@ class World:
             with closing(self.connect()) as db:
                 return dict(
                     worlds=[
-                        dict(id=i, name=n, revision=r, parent=p)
-                        for i, n, r, p in db.execute(
-                            "SELECT id,name,revision,parent FROM worlds ORDER BY rowid DESC"
+                        dict(id=i, name=n, revision=r, parent=p, afterStory=bool(a),
+                             cursor=c, stamp=t, turns=turns)
+                        for i, n, r, p, a, c, t, turns in db.execute(
+                            """SELECT w.id,w.name,w.revision,w.parent,
+                               json_type(w.graph,'$.epilogue') IS NOT NULL,
+                               pos.cursor,pos.stamp,
+                               (SELECT count(*) FROM log l WHERE l.world=w.id
+                                AND json_type(l.item,'$.turn') IS NOT NULL)
+                               FROM worlds w LEFT JOIN reading_positions pos
+                               ON pos.world=w.id AND pos.revision=w.revision
+                               ORDER BY w.rowid DESC"""
                         )
                     ]
                 )
+        if action == "world-rename":
+            name = data.get("name")
+            if not clean(name, 60) or not isinstance(data.get("previous"), str):
+                raise ValueError("请填写 1–60 字存档名。")
+            with closing(self.connect()) as db, db:
+                if not db.execute(
+                    "UPDATE worlds SET name=? WHERE id=? AND revision=? AND name=?",
+                    (name.strip(), self.id, self.rev, data["previous"]),
+                ).rowcount:
+                    raise ValueError("存档已变化，请刷新后重新命名。")
+            return {}
         if action == "world-delete":
             storage.backup(self.path.parent, "delete")
             with closing(self.connect()) as db, db:

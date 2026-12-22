@@ -77,3 +77,13 @@ class EndingTests(TestCase):
         self.assertNotIn(
             "原作结局", str(self.call("preview", **ref, who="甲", wish="出发"))
         )
+
+    def test_demo_save_and_rename(self):
+        self.book.clear()
+        card, = self.call("endings")["endings"]
+        ref = self.call("ending-start", **card)
+        self.call("world-rename", **ref, name="海边", previous="后日谈 · " + card["title"])
+        with self.assertRaises(ValueError):
+            self.call("world-rename", **ref, name="冲突", previous="旧名字")
+        self.assertEqual(self.call("world-list")["worlds"][0]["name"], "海边")
+        self.assertTrue(self.call("world-open", **ref)["afterStory"])
