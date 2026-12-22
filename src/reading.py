@@ -101,6 +101,10 @@ def handle(data, api_key=""):
     if not isinstance(game_id, str) or (game_id and game_id not in catalog.games):
         raise ValueError("请重新选择游戏")
     game = catalog.games.get(game_id)
+    if isinstance(action, str) and action.startswith("asset-"):
+        from .media import handle as media_request
+
+        return media_request(game, data)
     if action == "relink" and game:
         return dict(game=catalog.choose("exe" if game.exe else "folder", game.id))
     if action in (

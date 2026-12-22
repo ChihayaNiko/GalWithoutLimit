@@ -1,2 +1,4 @@
 jsonschema==4.26.0
 mcp==2.2.0
+Pillow==13.0.0
+mutagen==1.48.1

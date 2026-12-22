@@ -29,7 +29,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Vector index installation failed' }
 & $Python -c "import sys,pathlib; pathlib.Path('runs/python-path.txt').write_text(sys.executable,encoding='utf-8-sig')"
 if ($IndexOnly) { return }
 
-& $Python -m pip install --only-binary=:all: mcp==2.2.0 jsonschema==4.26.0
+& $Python -m pip install --only-binary=:all: -r requirements-play.txt
 if ($LASTEXITCODE -ne 0) { throw 'Knowledge agent installation failed' }
 
 $wheel = 'llama_cpp_python-0.3.37-py3-none-win_amd64.whl'
