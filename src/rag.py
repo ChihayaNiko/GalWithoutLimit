@@ -7,9 +7,9 @@ from .story_query import understand, shortlist
 
 from .ranking import rank
 from .story_text import Lexicon, in_scope
-from . import rag_store
+from . import rag_store, story_pages
 from .story_chunks import scene_boundary
-from .story_index import cosine, query_vector, speakers
+from .story_index import StoryIndex, cosine, query_vector, speakers
 
 
 def excerpt(text, query, limit=360):
@@ -23,15 +23,18 @@ def excerpt(text, query, limit=360):
 
 
 class RagEngine:
-    def __init__(self, index):
+    def __init__(self, index, *, accelerate=True):
+        self.accelerate = accelerate
         self.index = index
+        self.lex_cache = index if isinstance(index, StoryIndex) else None
+        self.stats = {}
 
     def segment(self, world, rows=()):
         """Build a scoped view of all five levels without updating shared storage."""
         encoder = self.index.encoder if self.index and self.index.ready else None
         return rag_store.hierarchy(world.book, world.ranges, encoder, rows)
 
-    def _candidates(self, book, ranges, turns, query, world):
+    def _candidates(self, book, ranges, turns, query, world, plan=None):
         vector = None
         history = {}
         if self.index and self.index.ready:
@@ -56,6 +59,19 @@ class RagEngine:
                 except (sqlite3.Error, ImportError, OSError, RuntimeError):
                     logging.warning("Index unavailable, using live script")
                     db = None
+            if plan is None:
+                aliases = getattr(getattr(world, "view", None), "names", {})
+                plan = understand(query, (), aliases.items())
+            self.stats = {}
+            ranges = story_pages.narrow(
+                db if self.accelerate else None,
+                book,
+                ranges,
+                plan.queries,
+                vector,
+                self.stats,
+            )
+            self.selected_ranges = ranges
             for scene, start, end in ranges:
                 try:
                     passages, tokens, windows = rag_store.scoped(
@@ -109,7 +125,12 @@ class RagEngine:
     def search(self, book, ranges, turns, query, limit=6, world=None):
         hits, original, vector = self._candidates(book, ranges, turns, query, world)
         self._fill_visible(hits, vector)
-        lexicon = Lexicon.visible(book, ranges, getattr(world, "view", None))
+        lexicon = Lexicon.visible(
+            book,
+            self.selected_ranges,
+            getattr(world, "view", None),
+            cache=self.lex_cache,
+        )
         names = speakers(hits[:original])
         plan = understand(query, sorted(names), lexicon.aliases)
         ranked = self._rank(plan, hits, lexicon, names, limit, vector)
@@ -165,8 +186,11 @@ class RagEngine:
             logging.warning("Visible excerpts will use lexical retrieval where needed")
 
     def for_play(self, world, query, actors, rows, mode="side", memories=()):
+        preliminary = understand(
+            query, actors, getattr(world.view, "names", {}).items(), memories
+        )
         hits, original, vector = self._candidates(
-            world.book, world.ranges, world.turns, query, world
+            world.book, world.ranges, world.turns, query, world, preliminary
         )
         self._fill_visible(hits, vector)
         sources = {
@@ -199,7 +223,9 @@ class RagEngine:
         visible = [
             r for r in rows if "known" not in r or set(actors).issubset(r["known"])
         ]
-        lexicon = Lexicon.visible(world.book, world.ranges, world.view, visible)
+        lexicon = Lexicon.visible(
+            world.book, self.selected_ranges, world.view, visible, cache=self.lex_cache
+        )
         plan = understand(query, actors, lexicon.aliases, memories)
         limit = 5 if mode == "side" else 8
         ranked = self._rank(plan, hits, lexicon, actors, limit, vector)
@@ -209,6 +235,7 @@ class RagEngine:
         return related, dict(
             mode="hybrid" if count else "lexical",
             candidates=len(hits),
+            scope=self.stats,
             variants=len(plan.queries),
             intents=list(plan.intents),
             time=plan.time,

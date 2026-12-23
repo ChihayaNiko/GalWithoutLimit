@@ -13,6 +13,8 @@ from .identity import confirmed_route
 from .play_agents import run
 from .profiles import Visibility, for_writer
 from .rag import RagEngine
+from .story_graph import traverse
+from .story_access import personal_recall
 from .story_context import author_context, memory_rows
 from .world_snapshot import snapshot
 from .world_state import collect, digest
@@ -198,6 +200,7 @@ def personal(w, knowledge, name, actors, wish, state):
         and gate.safe(t)
     ][-8:]
     memories = [s for s in recall(state, wish).splitlines() if gate.safe(s)]
+    memories.extend("本人曾说过：" + s for s in personal_recall(w, name, wish, gate))
     return dict(name=name, profile=card, voice=samples, memory=memories), gate
 
 
@@ -258,11 +261,14 @@ def generate(w, knowledge, mode, data, client, index=None):
     related, retrieval = RagEngine(index).for_play(
         w, wish, actors, visible, mode, memories
     )
+    links = traverse(visible, w.ranges, actors, wish)
+    retrieval["graph"] = [{k: r[k] for k in ("type", "refs", "hops")} for r in links]
     materials, reports = author_context(
         mode,
         dict(
             related=related,
             threads=memories,
+            links=links,
             tail=tail,
             facts=facts,
             notes=notes[-40:],
@@ -306,7 +312,7 @@ def generate(w, knowledge, mode, data, client, index=None):
         previous=previous,
     )
     tools = {
-        "world.get_snapshot": notes[-24:] + facts[-12:],
+        "world.get_snapshot": notes[-24:] + facts[-12:] + links,
         "route.get_choices": [
             r["text"] for r in snap["timeline"] if r["kind"] == "选择"
         ],

@@ -2,6 +2,7 @@
 
 import json
 from .story_text import normalize
+from .story_access import prioritize
 
 WEIGHTS = {
     "side": {
@@ -68,9 +69,18 @@ def memory_rows(states, actors, wish):
     return sorted(rows, key=priority, reverse=True)
 
 
-def pack(mode, groups, tokenizer=None, budget=None):
+def pack(mode, groups, tokenizer=None, budget=None, role=None):
     """Budget serialized retrieval fields only. Count short slices to avoid E5 truncation."""
-    weights = WEIGHTS[mode]
+    weights = dict(WEIGHTS[mode], links=12)
+    if role:
+        groups = prioritize(role, groups)
+        for k in list(groups)[:3]:
+            weights[k] += 8
+    else:
+        groups = {k: groups[k] for k in weights if k in groups}
+    total = sum(weights[k] for k in groups)
+    if "related" in groups:
+        groups = {"related": groups["related"], **groups}
     budget = budget or (3200 if mode == "side" else 4200)
     data = {k: [] for k in groups}
 
@@ -86,12 +96,10 @@ def pack(mode, groups, tokenizer=None, budget=None):
     used = cost(data)
     seen = set()
     queued = []
-    for key in weights:
-        if key not in groups:
-            continue
+    for key in groups:
         items = groups[key]
-        quota = budget * weights[key] // 100
-        reverse = key not in ("related", "threads")
+        quota = budget * weights[key] // total
+        reverse = key not in ("related", "threads", "links")
         for idx, item in enumerate(reversed(items) if reverse else items):
             body = item if isinstance(item, str) else item["text"]
             identity = normalize(body).strip()
@@ -103,7 +111,7 @@ def pack(mode, groups, tokenizer=None, budget=None):
             if size > budget - used:
                 continue
             entry = (key, idx, item, identity, size)
-            if size > quota:
+            if size > quota and not (key == "related" and idx == 0):
                 queued.append(entry)
                 continue
             seen.add(identity)
@@ -117,7 +125,10 @@ def pack(mode, groups, tokenizer=None, budget=None):
             seen.add(identity)
     for key, items in data.items():
         data[key] = [
-            v for _, v in sorted(items, reverse=key not in ("related", "threads"))
+            v
+            for _, v in sorted(
+                items, reverse=key not in ("related", "threads", "links")
+            )
         ]
 
     def final_size():
@@ -134,7 +145,7 @@ def pack(mode, groups, tokenizer=None, budget=None):
     used = final_size()
     while used > budget and any(data.values()):
         key = max(data, key=lambda k: len(data[k]))
-        data[key].pop(-1 if key in ("related", "threads") else 0)
+        data[key].pop(-1 if key in ("related", "threads", "links") else 0)
         used = final_size()
     return data, dict(
         used=used,
@@ -160,7 +171,11 @@ def author_context(mode, groups, tokenizer, citations):
     reports = {}
     for role, budgets in ROLE_BUDGETS.items():
         chosen, stats = pack(
-            mode, dict(groups, related=enriched), tokenizer, budgets[mode == "after"]
+            mode,
+            dict(groups, related=enriched),
+            tokenizer,
+            budgets[mode == "after"],
+            role,
         )
         chosen["citations"] = [r["citation"] for r in chosen["related"]]
         chosen["related"] = [

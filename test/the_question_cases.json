@@ -1,0 +1,14 @@
+[
+  {"query": "大学", "ranges": [["schinese.rpy", 1, 23]], "gold": [["schinese.rpy", 5]]},
+  {"query": "孩子", "ranges": [["schinese.rpy", 1, 23]], "gold": [["schinese.rpy", 16]]},
+  {"query": "图片和音乐", "ranges": [["schinese.rpy", 1, 23], ["schinese.rpy", 24, 32]], "gold": [["schinese.rpy", 25]]},
+  {"query": "交互式的书", "ranges": [["schinese.rpy", 1, 23], ["schinese.rpy", 33, 40]], "gold": [["schinese.rpy", 33]]},
+  {"query": "娶我", "ranges": [["schinese.rpy", 1, 32], ["schinese.rpy", 41, 64]], "gold": [["schinese.rpy", 56]]},
+  {"query": "坏结局", "ranges": [["schinese.rpy", 1, 8], ["schinese.rpy", 65, 69]], "gold": [["schinese.rpy", 69]]},
+  {"query": "大学", "ranges": [["japanese.rpy", 1, 23]], "gold": [["japanese.rpy", 5]]},
+  {"query": "子供", "ranges": [["japanese.rpy", 1, 23]], "gold": [["japanese.rpy", 16]]},
+  {"query": "絵と音楽", "ranges": [["japanese.rpy", 1, 23], ["japanese.rpy", 24, 32]], "gold": [["japanese.rpy", 25]]},
+  {"query": "本", "ranges": [["japanese.rpy", 1, 23], ["japanese.rpy", 33, 40]], "gold": [["japanese.rpy", 33]]},
+  {"query": "結婚", "ranges": [["japanese.rpy", 1, 32], ["japanese.rpy", 41, 64]], "gold": [["japanese.rpy", 56]]},
+  {"query": "バッドエンド", "ranges": [["japanese.rpy", 1, 8], ["japanese.rpy", 65, 69]], "gold": [["japanese.rpy", 69]]}
+]

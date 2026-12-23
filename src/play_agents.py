@@ -9,6 +9,7 @@ from time import monotonic
 from .knowledge_agent import dump, load_agent
 from .knowledge_mcp import call_tools
 from .world_state import digest
+from .story_access import restrict_tools
 
 ROOT = Path(__file__).resolve().parents[1] / "agents"
 ROLES = (
@@ -59,6 +60,7 @@ def server_for(data, allowed):
 
 
 def run(client, role, context, tools, trace):
+    tools = restrict_tools(role, tools)
     cfg, system, skills, validator, rev = config(role)
     optional = {k: v for k, v in cfg["optional"].items() if set(v) <= tools.keys()}
     active = []

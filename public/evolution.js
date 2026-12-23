@@ -98,6 +98,8 @@ export function timeline(data,turns,who){
    if(retrieval?.citations){
     const labels={direct:'文本匹配',semantic:'语义相关',context:'背景参考'}
     const refs=retrieval.citations.map(c=>c.id+' · '+labels[c.confidence]+' · '+c.refs.join('、'))
+    if(retrieval.scope?.accelerated)lines.push('范围筛选 · '+retrieval.scope.visible+' 行中精排 '+retrieval.scope.selected+' 行')
+    if(retrieval.graph?.length)lines.push('剧情关联\n'+retrieval.graph.map(link=>link.type+' · '+link.refs.join('、')).join('\n'))
     lines.push('本轮检索依据\n'+(refs.join('\n')||'没有相关证据'))
    }
    if(t.corrections?.length)lines.push('已修正 · '+t.corrections.join('；'))

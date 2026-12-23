@@ -5,6 +5,7 @@ import json
 from importlib.metadata import PackageNotFoundError, version as installed_version
 
 from .story_chunks import segment
+from . import story_pages
 from .incremental import digest
 
 
@@ -40,6 +41,8 @@ def build(
 
     started = time.monotonic()
     inc.setup(db)
+    state["fts5"] = story_pages.setup(db)
+    indexed = set(r[0] for r in db.execute("SELECT DISTINCT scene FROM rag_pages"))
     mode = profile(version, encoder is not None)
     saved = dict(
         db.execute("SELECT scene,signature FROM rag_scenes WHERE profile=?", (mode,))
@@ -77,6 +80,8 @@ def build(
                 json.dumps(lines, ensure_ascii=False, separators=(",", ":"))
             )
             if not force and saved.get(scene) == signature:
+                if scene not in indexed and state["fts5"]:
+                    story_pages.publish(db, scene, lines)
                 state["reused"] += 1
                 state["count"] += 1
                 if scene not in waiting:
@@ -122,6 +127,8 @@ def build(
             "SELECT scene FROM rag_scenes UNION SELECT scene FROM rag_jobs"
         ).fetchall():
             if scene not in book:
+                if state["fts5"]:
+                    story_pages.remove(db, scene)
                 for table in ("rag_units", "rag_scenes", "rag_jobs", "rag_index_state"):
                     db.execute(f"DELETE FROM {table} WHERE scene=?", (scene,))
     jobs = db.execute(

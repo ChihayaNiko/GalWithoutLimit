@@ -98,14 +98,36 @@ class Lexicon:
     aliases: tuple[tuple[str, str], ...]
 
     @classmethod
-    def visible(cls, book, ranges, view=None, rows=()):
+    def visible(cls, book, ranges, view=None, rows=(), cache=None):
         people = set()
         names = set()
         for scene, first, last in ranges:
-            for speaker, text in book[scene][first - 1 : last]:
-                if speaker not in EXCLUDED:
-                    people.add(normalize(speaker).strip())
-                names.update(named_terms(text))
+            lines = book[scene][first - 1 : last]
+            key = None
+            entry = None
+            if cache is not None and len(lines) >= 48:
+                from .story_pages import signature
+
+                key = signature(lines)
+                with cache.cache_lock:
+                    entry = cache.lexicon_cache.get(key)
+                    if entry:
+                        cache.lexicon_cache.move_to_end(key)
+            if not entry:
+                speakers = set()
+                terms_here = set()
+                for speaker, text in lines:
+                    if speaker not in EXCLUDED:
+                        speakers.add(normalize(speaker).strip())
+                    terms_here.update(named_terms(text))
+                entry = (speakers, terms_here)
+                if key:
+                    with cache.cache_lock:
+                        cache.lexicon_cache[key] = entry
+                        if len(cache.lexicon_cache) > 64:
+                            cache.lexicon_cache.popitem(last=False)
+            people.update(entry[0])
+            names.update(entry[1])
         for r in rows:
             if r["kind"] in (
                 "事件",
@@ -152,5 +174,7 @@ def reset_tokenizers():
 def check_tokenizers():
     if not chinese() or not japanese():
         raise RuntimeError("中日分词组件缺失，请重新运行完整配置")
-    if "图书馆" not in set(terms("走进图书馆")) or "買う" not in set(terms("本を買った")):
+    if "图书馆" not in set(terms("走进图书馆")) or "買う" not in set(
+        terms("本を買った")
+    ):
         raise RuntimeError("中日分词自检失败")

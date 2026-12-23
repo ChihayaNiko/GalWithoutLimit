@@ -1,0 +1,235 @@
+{
+  "date": "2026-12-23",
+  "hardware": "Apple M2, 16 GiB",
+  "runtime": "Python 3.12.16, SQLite 3.55.0, sqlite-vec 0.1.9, ONNX Runtime 1.32.0 CPU (2 threads)",
+  "model": "multilingual-e5-small INT8, 384 dimensions",
+  "synthetic_100k": {
+    "lines": 100000,
+    "build_ms": 19118,
+    "dense": true,
+    "fts": true,
+    "baseline": {
+      "queries": 7,
+      "positives": 6,
+      "top1": 6,
+      "top3": 6,
+      "mrr": 1.0,
+      "negatives": 1,
+      "false_positive": 0,
+      "leaks": 0,
+      "mean_candidates": 99998,
+      "median_ms": 1594.49,
+      "p95_ms": 1926.37
+    },
+    "indexed": {
+      "queries": 7,
+      "positives": 6,
+      "top1": 6,
+      "top3": 6,
+      "mrr": 1.0,
+      "negatives": 1,
+      "false_positive": 0,
+      "leaks": 0,
+      "mean_candidates": 654,
+      "median_ms": 86.84,
+      "p95_ms": 89.96
+    }
+  },
+  "synthetic_10k": {
+    "lines": 10000,
+    "build_ms": 3431,
+    "dense": true,
+    "fts": true,
+    "baseline": {
+      "queries": 7,
+      "positives": 6,
+      "top1": 6,
+      "top3": 6,
+      "mrr": 1.0,
+      "negatives": 1,
+      "false_positive": 0,
+      "leaks": 0,
+      "mean_candidates": 9998,
+      "median_ms": 184.15,
+      "p95_ms": 221.47
+    },
+    "indexed": {
+      "queries": 7,
+      "positives": 6,
+      "top1": 6,
+      "top3": 6,
+      "mrr": 1.0,
+      "negatives": 1,
+      "false_positive": 0,
+      "leaks": 0,
+      "mean_candidates": 603,
+      "median_ms": 58.77,
+      "p95_ms": 63.02
+    }
+  },
+  "the_question": {
+    "lines": 138,
+    "build_ms": 1694,
+    "dense": true,
+    "fts": true,
+    "indexed": {
+      "queries": 12,
+      "positives": 12,
+      "top1": 11,
+      "top3": 12,
+      "mrr": 0.944,
+      "negatives": 0,
+      "false_positive": 0,
+      "leaks": 0,
+      "mean_candidates": 30,
+      "median_ms": 57.05,
+      "p95_ms": 90.75
+    }
+  },
+  "incremental_480": [
+    {
+      "case": "首次",
+      "elapsed_ms": 2428,
+      "sentences": 480,
+      "passages": 34,
+      "stable": 0,
+      "writes": 995,
+      "cache_bytes": 420864,
+      "hit_rate": 0.0
+    },
+    {
+      "case": "重扫",
+      "elapsed_ms": 1,
+      "sentences": 0,
+      "passages": 0,
+      "stable": 0,
+      "writes": 0,
+      "cache_bytes": 420864,
+      "hit_rate": 0.0
+    },
+    {
+      "case": "追加",
+      "elapsed_ms": 35,
+      "sentences": 1,
+      "passages": 1,
+      "stable": 32,
+      "writes": 7,
+      "cache_bytes": 423168,
+      "hit_rate": 96.9
+    },
+    {
+      "case": "改写",
+      "elapsed_ms": 598,
+      "sentences": 1,
+      "passages": 18,
+      "stable": 15,
+      "writes": 36,
+      "cache_bytes": 451584,
+      "hit_rate": 96.7
+    },
+    {
+      "case": "删除",
+      "elapsed_ms": 869,
+      "sentences": 0,
+      "passages": 26,
+      "stable": 7,
+      "writes": 392,
+      "cache_bytes": 491520,
+      "hit_rate": 96.8
+    },
+    {
+      "case": "重复",
+      "elapsed_ms": 30,
+      "sentences": 0,
+      "passages": 1,
+      "stable": 32,
+      "writes": 7,
+      "cache_bytes": 493056,
+      "hit_rate": 98.4
+    },
+    {
+      "case": "强制重建",
+      "elapsed_ms": 2133,
+      "sentences": 480,
+      "passages": 34,
+      "stable": 0,
+      "writes": 0,
+      "cache_bytes": 493056,
+      "hit_rate": 0.2
+    }
+  ],
+  "internal": {
+    "zh": {
+      "n": 14,
+      "recall3": 1.0,
+      "mrr6": 1.0,
+      "leaks": 0,
+      "mean_ms": 34.57
+    },
+    "ja": {
+      "n": 12,
+      "recall3": 1.0,
+      "mrr6": 1.0,
+      "leaks": 0,
+      "mean_ms": 45.33
+    },
+    "language_pairs": {
+      "zh-zh": {
+        "n": 16,
+        "top1": 15,
+        "top3": 16,
+        "leaks": 0
+      },
+      "ja-zh": {
+        "n": 16,
+        "top1": 14,
+        "top3": 14,
+        "leaks": 0
+      },
+      "zh-ja": {
+        "n": 16,
+        "top1": 14,
+        "top3": 16,
+        "leaks": 0
+      },
+      "ja-ja": {
+        "n": 16,
+        "top1": 14,
+        "top3": 15,
+        "leaks": 0
+      }
+    }
+  },
+  "earlier_prototype_10k": {
+    "lines": 10000,
+    "build_ms": 3414,
+    "dense": true,
+    "fts": true,
+    "baseline": {
+      "queries": 7,
+      "positives": 6,
+      "top1": 6,
+      "top3": 6,
+      "mrr": 1.0,
+      "negatives": 1,
+      "false_positive": 0,
+      "leaks": 0,
+      "mean_candidates": 9998,
+      "median_ms": 214.39,
+      "p95_ms": 214.77
+    },
+    "indexed": {
+      "queries": 7,
+      "positives": 6,
+      "top1": 6,
+      "top3": 6,
+      "mrr": 1.0,
+      "negatives": 1,
+      "false_positive": 0,
+      "leaks": 0,
+      "mean_candidates": 782,
+      "median_ms": 399.06,
+      "p95_ms": 432.93
+    }
+  }
+}

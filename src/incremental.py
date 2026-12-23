@@ -7,6 +7,7 @@ import time
 import unicodedata
 from collections import Counter
 from .story_text import terms
+from . import story_pages
 
 
 def digest(text):
@@ -240,6 +241,8 @@ def publish(db, scene, lines, units, cache, mode, signature, state, reuse):
             DO UPDATE SET revision=revision+1,updated=excluded.updated""",
             (scene, time.time()),
         )
+        if state.get("fts5"):
+            story_pages.publish(db, scene, lines, refresh=not reuse)
         db.execute("DELETE FROM rag_jobs WHERE scene=?", (scene,))
     state["writes"] += len(changes) + len(previous)
 

@@ -82,6 +82,7 @@ export function modelCenter(call,onCloud){
 
 export function indexSummary(s){
  const parts=[s.stage,'OCR 暂存 '+(s.buffered||0)+' 句','待处理 '+(s.queued||0)+' 个场景']
+ if(s.fts5!=null)parts.push(s.fts5?'长篇分组索引已启用':'当前使用完整范围检索')
  if(s.reused)parts.push('跳过 '+s.reused+' 个未变场景')
  if(s.stable)parts.push('沿用 '+s.stable+' 个片段')
  if(s.sentences!=null)parts.push('新编码 '+s.sentences+' 句、'+s.passages+' 个片段')

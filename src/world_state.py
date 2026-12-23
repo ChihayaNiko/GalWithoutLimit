@@ -34,14 +34,18 @@ def collect(world, knowledge, *, people=None):
                 "SELECT 1 FROM sqlite_master WHERE name='agent1_facts'"
             ).fetchone():
                 for scene, lo, end in world.ranges:
-                    for (body,) in db.execute(
-                        "SELECT body FROM agent1_facts JOIN blocks USING(scene,start) "
+                    for fid, body in db.execute(
+                        "SELECT id,body FROM agent1_facts JOIN blocks USING(scene,start) "
                         "WHERE scene=? AND first>=? AND last<=? AND confirmed=1 AND state='done'"
                         + knowledge._history_guard(db),
                         (scene, lo, end),
                     ):
                         f = json.loads(body)
-                        tags[scene, tuple(f["refs"]), f["summary"]] = f.get("tag")
+                        tags[scene, tuple(f["refs"]), f["summary"]] = (
+                            f.get("tag"),
+                            fid,
+                            f.get("related"),
+                        )
     for i, (scene, lo, end) in enumerate(world.ranges):
         visit = world.visits[i]
         rows = []
@@ -64,7 +68,9 @@ def collect(world, knowledge, *, people=None):
         for j, (name, text) in enumerate(lines, lo):
             add("原文", j, name + "：" + text)
         for note in knowledge.read(scene, end, limit=-1, lower=lo, book=world.book):
-            tag = tags.get((scene, tuple(note["refs"]), note["summary"]))
+            tag, fid, related = tags.get(
+                (scene, tuple(note["refs"]), note["summary"]), (None, None, None)
+            )
             add(
                 {"promise": "约定", "disclosure": "知情"}.get(tag, note["kind"]),
                 max(note["refs"]),
@@ -72,6 +78,8 @@ def collect(world, knowledge, *, people=None):
                 lines=note["refs"],
                 people=note["people"],
                 origin="agent1",
+                fact_id=fid,
+                related=related,
             )
         rows.sort(key=lambda x: x["line"])
 
@@ -129,9 +137,31 @@ def collect(world, knowledge, *, people=None):
         for p in t["paragraphs"]:
             add("续写", j, p)
         for e in t["events"]:
-            add("变化", j, e["name"] + "：" + e["text"], origin="ledger")
+            add(
+                "变化",
+                j,
+                e["name"] + "：" + e["text"],
+                origin="ledger",
+                owner=e["name"],
+                topic=e.get("topic"),
+                people=[e["name"]],
+            )
     if rows:
         groups.append(rows)
+    # Never export database primary keys or links to unvisited evidence.
+    projected = {
+        (r["scene"], r["fact_id"]): r["id"]
+        for group in groups
+        for r in group
+        if r.get("fact_id") is not None
+    }
     for group in groups:
+        for r in group:
+            if r.get("origin") != "agent1":
+                continue
+            r.pop("fact_id", None)
+            link = projected.get((r["scene"], r.pop("related", None)))
+            if link:
+                r["related_id"] = link
         group.sort(key=lambda r: r["line"])
     return groups

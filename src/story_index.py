@@ -1,5 +1,6 @@
 """CPU-only indexing of the local script, with progress-limited retrieval."""
 
+from collections import OrderedDict
 import logging
 import json
 import sqlite3
@@ -85,6 +86,9 @@ class StoryIndex:
         self.encoder = None
         self.ready = False
         self.available = False
+        self.cache_lock = threading.Lock()
+        self.query_cache = OrderedDict()
+        self.lexicon_cache = OrderedDict()
         self.build_lock = threading.Lock()
         self.history_guard = threading.Lock()
         self.repairing = self.history_dirty = False
@@ -215,8 +219,22 @@ def load_vec(db):
 
 
 def query_vector(index, query):
-    encode = getattr(index.encoder, "queries", None)
-    return encode([query])[0] if encode else index.encoder(["query: " + query])[0]
+    encoder = index.encoder
+    key = rag_store.digest(VERSION + "\0" + query)
+    if isinstance(index, StoryIndex):
+        with index.cache_lock:
+            saved = index.query_cache.get(key)
+            if saved and saved[0] is encoder:
+                index.query_cache.move_to_end(key)
+                return saved[1]
+    encode = getattr(encoder, "queries", None)
+    result = encode([query])[0] if encode else encoder(["query: " + query])[0]
+    if isinstance(index, StoryIndex):
+        with index.cache_lock:
+            index.query_cache[key] = (encoder, result)
+            if len(index.query_cache) > 64:
+                index.query_cache.popitem(last=False)
+    return result
 
 
 def cosine(distance):
