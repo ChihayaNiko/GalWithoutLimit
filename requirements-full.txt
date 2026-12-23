@@ -8,3 +8,4 @@ protobuf>=5,<7
 safetensors>=0.5,<1
 sqlite-vec==0.1.9
 diffusers==0.37.1
+-r requirements-rag.txt

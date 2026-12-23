@@ -1,0 +1,4 @@
+# Optional offline lexical analysis. GWL playback needs none of these.
+jieba==0.42.1
+SudachiPy==0.7.0
+SudachiDict-small==20261015

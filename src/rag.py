@@ -5,6 +5,8 @@ import logging
 from contextlib import closing
 
 from .ranking import rank
+from .story_text import Lexicon
+from .story_chunks import segment
 from .story_index import VERSION, cosine, query_vector, speakers
 
 
@@ -21,6 +23,19 @@ def excerpt(text, query, limit=360):
 class RagEngine:
     def __init__(self, index):
         self.index = index
+
+    def segment(self, world, rows=()):
+        """Build the visible hierarchy without writing to the legacy vector store."""
+        encoder = self.index.encoder if self.index and self.index.ready else None
+        tokenizer = getattr(encoder, "tokenizer", None)
+
+        def size(text):
+            # Unknown spans can collapse to one token in a Chinese-only vocabulary.
+            if tokenizer and len(text) <= 320:
+                return len(tokenizer.encode(text).ids)
+            return len(text)
+
+        return segment(world.book, world.ranges, rows, encoder=encoder, size=size)
 
     def _scores(self, ranges, turns, query, world):
         scores, history = {}, {}
@@ -78,7 +93,8 @@ class RagEngine:
 
     def search(self, book, ranges, turns, query, limit=6, world=None):
         hits, original, _ = self._candidates(book, ranges, turns, query, world)
-        results = rank(query, hits, limit, speakers(hits[:original]))
+        lexicon = Lexicon.visible(book, ranges, getattr(world, "view", None))
+        results = rank(query, hits, limit, speakers(hits[:original]), lexicon=lexicon)
         # Only the reader fills spare slots with recent visible passages.
         for i in range(original - 1, -1, -1):
             if len(results) >= limit:
@@ -128,7 +144,8 @@ class RagEngine:
             for r in rows
             if r["kind"] in ("事件", "变化", "约定")
         )
-        ranked = rank(query, candidates, 4, actors)
+        lexicon = Lexicon.visible(world.book, world.ranges, world.view, rows)
+        ranked = rank(query, candidates, 4, actors, lexicon=lexicon)
         related = [dict(id=r["id"], text=excerpt(r["text"], query)) for r in ranked]
         count = sum(score is not None for _, score in candidates)
         return related, dict(

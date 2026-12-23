@@ -4,30 +4,26 @@ import re
 from collections import Counter
 from math import log1p
 
-
-def terms(text):
-    for word in re.findall(r"[一-鿿]+|[a-z0-9_]+", text.lower()):
-        if word.isascii() or len(word) == 1:
-            yield word
-        else:
-            for i in range(len(word) - 1):
-                yield word[i : i + 2]
+from .story_text import KANA, normalize, terms
 
 
-def bm25(query, texts):
-    keys = dict.fromkeys(terms(query))
-    # Count only query terms. Use character length as a proxy for bigram length.
-    if len(keys) <= 32:
-        frequencies = [{k: n for k in keys if (n := t.count(k))} for t in texts]
-    else:
-        singles = {k for k in keys if len(k) == 1}
-        frequencies = []
-        for t in texts:
-            counts = Counter(k for k in terms(t) if k in keys)
-            counts.update(
-                {k: t.count(k) for k in singles if k in t and k not in counts}
-            )
-            frequencies.append(counts)
+def bm25(query, texts, lexicon=None):
+    keys = set(terms(query))
+    if lexicon:
+        keys.update(lexicon.expand(query))
+    frequencies = []
+    for text in texts:
+        normalized = normalize(text)
+        # Chinese search terms are literal substrings. Only Japanese forms need
+        # morphological analysis of the candidate as well as the query.
+        counts = Counter()
+        if KANA.search(normalized):
+            counts.update(k for k in terms(normalized) if k in keys)
+        # Preserve repeated exact matches and add game terms without modifying Jieba.
+        for key in keys:
+            if key in normalized:
+                counts[key] = max(counts[key], normalized.count(key))
+        frequencies.append(counts)
     df = Counter(k for row in frequencies for k in row)
     size = len(texts)
     avg = max(1, sum(map(len, texts)) / size)
@@ -44,13 +40,13 @@ RELATION = re.compile(
 )
 
 
-def rank(query, rows, limit, names=(), threshold=0):
+def rank(query, rows, limit, names=(), threshold=0, *, lexicon=None):
     """Rows contain (public result dict, cosine or None). RRF then feature rerank."""
     if not rows or limit <= 0:
         return []
     query = query.strip().lower()
     texts = [r["text"].lower() for r, _ in rows]
-    lexical = list(bm25(query, texts))
+    lexical = list(bm25(query, texts, lexicon))
     dense = [d if d is not None and d >= threshold else 0 for _, d in rows]
     early = bool(EARLY.search(query))
     late = bool(LATE.search(query)) and not early
