@@ -179,57 +179,7 @@ def speakers(rows):
 
 
 def search_path(index, book, ranges, turns, query, limit=6, world=None):
-    """Rank only complete authorized slices. Never return stale cached text."""
-    scores = {}
-    similarities = {}
-    if index.ready:
-        try:
-            vector = query_vector(index, query)
-            if world and turns:
-                similarities = world.similarities(index, query, vector)
-            with closing(index.connect()) as db:
-                for scene, start, end in ranges:
-                    rows = db.execute(
-                        """SELECT first,last,digest,vec_distance_cosine(vector,?) FROM memories
-                        WHERE scene=? AND first>=? AND last<=?""",
-                        (vector, scene, start, end),
-                    )
-                    for a, b, h, distance in rows:
-                        scores[scene, a, b, h] = cosine(distance)
-        except Exception:
-            logging.exception("Scoped vector retrieval unavailable")
-    hits = []
-    seen = set()
-    for scene, start, end in ranges:
-        a = start
-        while a <= end:
-            b = min(end, ((a - 1) // 6 + 1) * 6)
-            if (scene, a, b) not in seen:
-                seen.add((scene, a, b))
-                text = "\n".join(f"{w}：{t}" for w, t in book[scene][a - 1 : b])
-                h = hashlib.sha256((VERSION + text).encode()).hexdigest()
-                hits.append(
-                    (
-                        dict(scene=scene, first=a, last=b, text=text),
-                        scores.get((scene, a, b, h)),
-                    )
-                )
-            a = b + 1
-    names = speakers(hits)
-    original = len(hits)
-    for i, t in enumerate(turns, 1):
-        for j, p in enumerate(t["paragraphs"], 1):
-            hits.append(
-                (
-                    dict(scene=f"续写第 {i} 轮", first=j, last=j, text=p),
-                    similarities.get((i, j)),
-                )
-            )
-    results = rank(query, hits, limit, names)
-    # Preserve the reader's context fallback even during reindexing.
-    for i in range(original - 1, -1, -1):
-        if len(results) >= limit:
-            break
-        if hits[i][0] not in results:
-            results.append(hits[i][0])
-    return results
+    """Compatibility entry point for scoped library and world queries."""
+    from .rag import RagEngine
+
+    return RagEngine(index).search(book, ranges, turns, query, limit, world)

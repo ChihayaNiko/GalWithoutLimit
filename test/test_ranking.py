@@ -2,7 +2,7 @@ from unittest import TestCase, skipUnless
 
 from src.eval_rag import evaluate
 from src.ranking import bm25, rank
-from src.story_index import RUN
+from test.rag_support import HAS_BGE
 
 
 class RetrievalQuality(TestCase):
@@ -13,15 +13,7 @@ class RetrievalQuality(TestCase):
         self.assertGreaterEqual(result["mrr6"], 0.85)
 
     @skipUnless(
-        all(
-            (RUN / p).exists()
-            for p in [
-                "rag-runtime/sqlite_vec",
-                "bge/model_quantized.onnx",
-                "bge/tokenizer.json",
-                "rag-tokenizer",
-            ]
-        ),
+        HAS_BGE,
         "requires local BGE and sqlite-vec",
     )
     def test_real_embeddings(self):

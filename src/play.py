@@ -12,7 +12,7 @@ from .evolution import clean, extract_events, recall, replay, unlock
 from .identity import confirmed_route
 from .play_agents import run
 from .profiles import Visibility, for_writer
-from .ranking import rank
+from .rag import RagEngine
 from .world_snapshot import snapshot
 from .world_state import collect, digest
 from .worldlines import World
@@ -154,7 +154,7 @@ def handle(data, book, knowledge, folder, index, api_key, game=None):
             return export(data, w, mode, session.rev if session else len(w.turns), game)
         if w.turns and w.turns[-1].get("end") and (not session or session.rev):
             raise ValueError("本段故事已结束，可另开插曲或从历史分支。")
-        turn = generate(w, knowledge, mode, data, DeepSeek(api_key))
+        turn = generate(w, knowledge, mode, data, DeepSeek(api_key), index)
         if session:
             with _guard:
                 w.turns.append(turn)
@@ -212,7 +212,7 @@ def validate_draft(draft, gates):
             raise ValueError("出现未授权的发言者或角色未知信息。")
 
 
-def generate(w, knowledge, mode, data, client):
+def generate(w, knowledge, mode, data, client, index=None):
     actors, wish = data.get("actors"), data.get("wish")
     brief = data.get("brief", "")
     if (
@@ -235,16 +235,7 @@ def generate(w, knowledge, mode, data, client):
     notes = [r for r in snap["timeline"] if r.get("origin") == "agent1"]
     # Keep context bounded even for legacy scripts stored as one long line.
     tail = [dict(row, text=row["text"][-450:]) for row in snap["tail"]]
-    # Retrieve only within the verified route. No future or alternate scene index.
-    candidates = [
-        r for r in rows if r["kind"] in ("原文", "事件", "变化", "约定", "续写")
-    ]
-    related = rank(
-        wish,
-        [(dict(id=r["id"], text=r["text"][:360]), None) for r in candidates],
-        4,
-        actors,
-    )
+    related, retrieval = RagEngine(index).for_play(w, wish, actors, rows)
     base = dict(
         related=related,
         mode=mode,
@@ -275,6 +266,7 @@ def generate(w, knowledge, mode, data, client):
         return run(client, role, context, scope, trace)
 
     ruling = agent("game-master", base)
+    trace[0]["retrieval"] = retrieval
     if ruling["action"] != "allow":
         raise ValueError("本轮未执行：" + ruling["reason"])
     base["attempt"] = ruling["intent"]

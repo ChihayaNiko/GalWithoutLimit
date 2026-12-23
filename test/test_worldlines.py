@@ -8,7 +8,8 @@ from unittest.mock import patch
 
 from src import reading
 from src.knowledge import Knowledge
-from src.story_index import StoryIndex, RUN, search_path
+from test.rag_support import HAS_VEC
+from src.story_index import StoryIndex, search_path
 from src.worldlines import World
 
 
@@ -234,7 +235,7 @@ class Worlds(TestCase):
         self.assertNotIn("钥匙", str(self.call("preview", **req)))
         self.assertFalse(self.call("world-open")["turns"])
 
-    @skipUnless((RUN / "rag-runtime/sqlite_vec").exists(), "requires sqlite-vec")
+    @skipUnless(HAS_VEC, "requires sqlite-vec")
     def test_semantic_continuation_recall_follows_fork(self):
         self.finish()
         index = StoryIndex(self.root / "v.db")
@@ -294,7 +295,7 @@ class Worlds(TestCase):
         self.assertNotIn("串线笔记", str(self.call("knowledge")))
         self.assertIn("串线笔记", str(self.knowledge.read("混合", 3)))
 
-    @skipUnless((RUN / "rag-runtime/sqlite_vec").exists(), "requires sqlite-vec")
+    @skipUnless(HAS_VEC, "requires sqlite-vec")
     def test_vectors_filtered_before_limit_and_stale_text(self):
         index = StoryIndex(self.root / "v.db")
         book = {

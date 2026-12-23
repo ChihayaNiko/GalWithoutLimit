@@ -5,6 +5,7 @@ from unittest.mock import patch
 from src.game_library import Catalog, Game
 from src.game_sources import scan
 from src.reading import handle
+from test.rag_support import HAS_BGE
 
 
 class LibraryTests(unittest.TestCase):
@@ -60,7 +61,7 @@ class LibraryTests(unittest.TestCase):
         self.assertTrue(game.pending.is_set())
 
     @unittest.skipUnless(
-        (Path(__file__).resolve().parents[1] / "runs/rag-runtime").exists(),
+        HAS_BGE,
         "requires index setup",
     )
     def test_background_search(self):

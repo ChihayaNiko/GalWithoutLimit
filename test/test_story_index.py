@@ -3,7 +3,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase, skipUnless
 from src.live_reader import Matcher
-from src.story_index import RUN, StoryIndex
+from test.rag_support import HAS_VEC
+from src.story_index import StoryIndex
 
 
 class MemoryTest(TestCase):
@@ -16,7 +17,7 @@ class MemoryTest(TestCase):
         self.assertIsNone(m.match("第一段落"))
         self.assertEqual(m.match("相同对白"), ("A", 2))
 
-    @skipUnless((RUN / "rag-runtime/sqlite_vec").exists(), "requires sqlite-vec")
+    @skipUnless(HAS_VEC, "requires sqlite-vec")
     def test_resume_and_scope(self):
         encoded = []
 

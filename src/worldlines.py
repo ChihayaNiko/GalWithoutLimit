@@ -215,7 +215,7 @@ class World:
         return storage.connect(self.path)
 
     def similarities(self, index, query, vector=None):
-        if not self.turns or not index.ready or not query:
+        if not self.turns or not index.ready or not query or not hasattr(self, "path"):
             return {}
         try:
             if vector is None:
@@ -227,10 +227,13 @@ class World:
                     WHERE world=? AND version=? AND seq<=? AND length(vector)=?""",
                     (vector, self.id, VERSION, self.rev, len(vector)),
                 )
+                # Temporary side turns never appear in the persisted log.
+                sequences = (n for n, item in enumerate(self.log, 1) if "turn" in item)
+                positions = {seq: i for i, seq in enumerate(sequences, 1)}
                 return {
-                    (seq - self.rev + len(self.turns), j): cosine(d)
+                    (positions[seq], j): cosine(d)
                     for seq, j, d in rows
-                    if d is not None
+                    if seq in positions and d is not None
                 }
         except Exception:
             logging.exception("Continuation vector search unavailable")

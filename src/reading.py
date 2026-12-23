@@ -260,8 +260,9 @@ def handle(data, api_key=""):
         query = data.get("query")
         if not isinstance(query, str) or not 1 <= len(query.strip()) <= 200:
             raise ValueError("请输入 1–200 字检索内容。")
+        from .story_index import search_path
+
         if world:
-            from .story_index import search_path
 
             return dict(
                 evidence=search_path(
@@ -275,9 +276,12 @@ def handle(data, api_key=""):
             )
         if not game and key == DEMO:
             raise ValueError("请先选择已建库的游戏。")
-        if not index.ready:
-            raise ValueError("向量索引尚未就绪。")
-        return dict(evidence=index.search(key, n, query.strip()))
+        hits = search_path(index, book, [(key, 1, n)], [], query.strip(), limit=4)
+        return dict(
+            evidence=[
+                dict(first=h["first"], last=h["last"], text=h["text"]) for h in hits
+            ]
+        )
     if action == "knowledge":
         knowledge.priority = key
         if world and key != DEMO:
