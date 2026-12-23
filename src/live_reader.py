@@ -13,34 +13,87 @@ from .reading import RUN, library, normalize
 
 class Matcher:
     def __init__(self, book):
+        self.book = book
         self.hits = defaultdict(list)
+        self.anchors = defaultdict(list)
         self.lines = {}
         for key, rows in book.items():
-            self.lines[key] = [normalize(t) for _, t in rows]
+            self.lines[key] = [self.clean(t) for _, t in rows]
             for n, text in enumerate(self.lines[key], 1):
                 if len(text) >= 4:
                     self.hits[text].append((key, n))
-        self.tail = []
+                if len(text) >= 7:
+                    for token in {text[:3], text[-3:]}:
+                        if len(self.anchors[token]) < 256:
+                            self.anchors[token].append((key, n))
+        self.reset()
 
-    def match(self, text):
-        text = normalize(text)
-        if len(text) < 4 or self.tail[-1:] == [text]:
+    @staticmethod
+    def clean(text):
+        import unicodedata
+
+        return normalize(unicodedata.normalize("NFKC", text)).casefold()
+
+    def reset(self):
+        self.tail = []
+        self.candidates = []
+        self.previous = None
+        self.reason = ""
+
+    def match(self, text, speaker=None):
+        from difflib import SequenceMatcher
+
+        if speaker == "未知":
+            speaker = None
+        text = self.clean(text)
+        if self.previous == (speaker, text):
             return
-        self.tail = (self.tail + [text])[-3:]
+        self.previous = (speaker, text)
+        self.candidates = []
+        self.reason = ""
+        if len(text) < 4:
+            return
+        self.tail = (self.tail + [text])[-5:]
         hits = self.hits.get(text, [])
-        for width in range(len(self.tail), 1, -1):
-            if len(hits) <= 1:
-                break
-            matches = [
-                (key, n)
-                for key, n in hits
-                if n >= width and self.lines[key][n - width : n] == self.tail[-width:]
+        if hits:
+            for width in range(len(self.tail), 1, -1):
+                if len(hits) == 1:
+                    break
+                matches = [
+                    (k, n)
+                    for k, n in hits
+                    if n >= width and self.lines[k][n - width : n] == self.tail[-width:]
+                ]
+                if matches:
+                    hits = matches
+                    self.reason = "连续对白"
+                    break
+            if speaker and len(hits) > 1:
+                matches = [(k, n) for k, n in hits if self.book[k][n - 1][0] == speaker]
+                if matches:
+                    hits = matches
+                    self.reason = "说话人匹配"
+            if len(hits) == 1:
+                self.reason = self.reason or "精确匹配"
+                return hits[0]
+            self.candidates = [dict(key=k, n=n, score=100) for k, n in hits[:8]]
+        elif 7 <= len(text) <= 200:
+            ranked = []
+            for k, n in set(
+                self.anchors.get(text[:3], []) + self.anchors.get(text[-3:], [])
+            ):
+                line = self.lines[k][n - 1]
+                if abs(len(line) - len(text)) > 3 or (
+                    speaker and self.book[k][n - 1][0] != speaker
+                ):
+                    continue
+                score = SequenceMatcher(None, text, line, autojunk=False).ratio()
+                if score >= 0.84:
+                    ranked.append((-score, k, n))
+            self.candidates = [
+                dict(key=k, n=n, score=round(-s * 100))
+                for s, k, n in sorted(ranked)[:5]
             ]
-            if matches:
-                hits = matches
-                break
-        if len(hits) == 1:
-            return hits[0]
 
 
 class Watcher:
@@ -64,7 +117,7 @@ class Watcher:
         return dict(phase=self.phase, latest=self.latest, enabled=self.enabled)
 
     def record(self, text, stamp, session, speaker=None):
-        hit = self.matcher.match(text)
+        hit = self.matcher.match(text, speaker)
         if hit:
             key, n = hit
             cursor = dict(key=key, n=n, time=stamp, session=session)
@@ -85,7 +138,7 @@ class Watcher:
                 with (folder / "frames.jsonl").open(encoding="utf-8-sig") as f:
                     if "千恋" not in json.loads(f.readline()).get("title", ""):
                         continue
-                self.matcher.tail = []
+                self.matcher.reset()
                 for row in json.loads(
                     (folder / "timeline.json").read_text(encoding="utf8")
                 ):
@@ -115,6 +168,7 @@ class Watcher:
                     GAL_EXE=getattr(self, "exe", ""),
                     GAL_WATCH=str(script),
                     GAL_PAUSE=str(self.pause_file),
+                    GAL_OCR=str(getattr(self, "ocr_path", "")),
                 ),
                 stdout=subprocess.PIPE,
                 encoding="utf8",
@@ -127,9 +181,11 @@ class Watcher:
             for line in self.process.stdout:
                 line = line.strip()
                 if line == "START":
-                    self.matcher.tail = []
+                    self.matcher.reset()
                     session = None
                     self.phase = "正在读取" + getattr(self, "title", "千恋万花")
+                elif line == "LANGUAGE":
+                    self.phase = "缺少所选 Windows OCR 语言包，请安装或改为自动"
                 elif line == "ERROR":
                     self.phase = "窗口识别失败，稍后重试"
                 elif line == "END":

@@ -49,7 +49,9 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <div class="row"><button class="link" data-go="detail">← 游戏详情</button><label>当前游戏　<select id="games"></select></label></div>
 <h1 id="heading" tabindex="-1"></h1></div>
 <div data-panel="settings" hidden>
-<section><h2>模型配置</h2><p id="modelState"></p><small>云端生成使用 DeepSeek。请在本地服务配置 DEEPSEEK_API_KEY 后重启。游戏资料包可直接导入，无需运行千问。</small></section>
+<section><div class="row"><h2>模型管理中心</h2><button id="modelRefresh">刷新状态</button></div>
+<small id="modelHost"></small><p id="modelJob" role="status"></p><div id="modelRows"></div><div id="voiceOps"></div>
+<small>下载只安装权重。检索与本地分析依赖见 setup-reading.ps1，配音需在 requirements-voice.txt 环境启动服务。Silero 随依赖安装。四个语音模型一起加载，卸载后可按需重新加载。</small><p id="modelState"></p><small>云端生成使用 DeepSeek。请在本地服务配置 DEEPSEEK_API_KEY 后重启。游戏资料包可直接导入，无需运行千问。</small></section>
 <section><h2>播放器</h2><div class="row"><label>文字大小　<select id="fontSize"><option value="18">小</option><option value="21" selected>标准</option><option value="26">大</option></select></label>
 <label>音乐音量　<input type="range" id="volume" min="0" max="100" value="70"></label></div></section>
 <details id="storagePanel"><summary>本地存储与备份</summary>
@@ -148,14 +150,20 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 </div>
 <div data-panel="side dev info" hidden><section id="observer"><div class="row"><b id="agent">检查剧情读取 Agent…</b><button id="pause">暂停观察</button></div>
 <progress id="progress" style="width:100%;accent-color:#77364a"></progress>
-<div class="row" id="resumeBox"><small id="position"></small><button class="primary" id="resume" hidden>继续上次进度</button></div>
-<small>自动模式仅在服务运行时观察已登记的游戏窗口。识别到的新对白会保存在本机，不保存截图，不调用云端。读档后请核对最后匹配的位置。</small></section>
+<div class="row" id="resumeBox"><small id="position"></small><div id="positionOptions" hidden><select id="candidate" aria-label="待确认的对白位置"></select><button id="confirmPosition">确认并定位</button></div><button class="primary" id="resume" hidden>继续上次进度</button></div>
+<details id="ocrOptions" hidden><summary>调整窗口识别</summary>
+<label>识别语言 <select id="ocrLang"><option value="auto">跟随 Windows</option><option value="zh-Hans">简体中文</option><option value="ja">日语</option></select></label>
+<label>从窗口高度的 <input id="ocrTop" type="number" value="65" min="0" max="90"> % 读到底部</label>
+<button id="saveOCR">保存并重新识别</button><small id="ocrSaved"></small>
+</details><small>自动模式仅在服务运行时观察已登记的游戏窗口。识别到的新对白会保存在本机，不保存截图，不调用云端。读档后请核对最后匹配的位置。</small></section>
 </div>
 <div data-panel="side dev" hidden>
 <section>
 <div class="row"><label>世界线存档 <select id="world"></select></label><button id="reloadWorld">重新载入</button></div>
-<div data-panel="dev" hidden><details id="createBox"><summary>新建世界线 · 跨章记忆</summary>
+<div data-panel="side dev" hidden><details id="createBox"><summary>新建世界线 · 跨章记忆</summary>
 <p>按下方所选路线生成可编辑的剧情图，或粘贴 JSON。请拆开同文件中的互斥段落，核对行号、分支和知情人。新存档从起点首行开始。</p>
+<button id="parseRoutes">从当前段解析路线</button>
+<small id="routeReport" role="status"></small>
 <button id="template">从当前路线或场景生成</button>
 <textarea id="graph" rows="9" aria-label="剧情图 JSON"></textarea>
 <small>分支写入 next，例如 [{"id":"meet","label":"赴约","to":"2"}]。在结局 facts 中填写关系，例如 [{"line":8,"pair":["主角","A"],"text":"恋人","known":["A","主角"]}]。</small>
@@ -251,6 +259,8 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <div id="storageError" role="alert"></div></main>
 <div id="status" role="status"></div>
 <script type="module">
+import {modelCenter} from './model-center.js'
+modelCenter(call)
 import {libraryUI} from './library.js'
 import {editorStorage} from './storage.js'
 import {theatre} from './play.js'
@@ -595,6 +605,13 @@ async function refresh(change){
  await getNotes();await showPortrait()
  }
  $('observer').hidden=data.live===false
+ $('ocrOptions').hidden=!data.ocr||!data.live
+ if(data.ocr&&$('ocrOptions').dataset.game!==game){
+  $('ocrOptions').dataset.game=game
+  $('ocrLang').value=data.ocr.language
+  $('ocrTop').value=data.ocr.top
+  $('ocrSaved').textContent=''
+ }
  $('pause').hidden=data.live===false
  $('resumeBox').hidden=!!world||data.live===false
  $('report').textContent=game?'可读场景 '+Object.keys(data.scenes).length+' · 封包 '+(data.packed||0)+' · XP3 场景 '+(data.xp3_scenes||0)+(data.xp3_protected?' · 含未支持保护条目的包 '+data.xp3_protected:'')+(data.xp3_failed?' · XP3 读取失败 '+data.xp3_failed:'')+' · 跳过 '+(data.skipped||0):''
@@ -616,9 +633,31 @@ async function refresh(change){
  $('agent').textContent=(enabled?data.phase:'观察已暂停')+' · '+data.stage+' '+data.count+' / '+data.total
  $('progress').max=data.total||1;$('progress').value=data.count
  $('pause').textContent=enabled?'暂停观察':'恢复观察'
- $('position').textContent=!world&&latest?'最后匹配 '+latest.key+' 第 '+latest.n+' 行 · '+new Date(latest.time).toLocaleString():'等待可唯一识别的对白'
- $('resume').hidden=!latest || !info.scenes[latest.key]
+ const options=data.candidates||[]
+ $('positionOptions').hidden=!options.length
+ const picker=$('candidate')
+ if(picker.dataset.frame!==String(data.frame)||picker.dataset.game!==game){
+  picker.dataset.frame=String(data.frame)
+  picker.dataset.game=game
+  picker.replaceChildren(...options.map(c=>new Option(c.key+' · 第 '+c.n+' 行 · 文本相似度 '+c.score+'%',JSON.stringify(c))))
+ }
+ $('position').textContent=options.length?'当前对白待确认':!world&&latest?(latest.reason||'最后匹配')+' · '+latest.key+' 第 '+latest.n+' 行 · '+new Date(latest.time).toLocaleString():'等待可唯一识别的对白'
+ $('resume').hidden=!!options.length||!latest || !info.scenes[latest.key]
 }
+$('saveOCR').onclick=()=>run('保存识别配置…',async()=>{
+ await call({action:'ocr-options',language:$('ocrLang').value,top:$('ocrTop').valueAsNumber})
+ $('ocrSaved').textContent='已为当前游戏保存，观察器将在数秒内重新识别。'
+ await refresh()
+})
+$('confirmPosition').onclick=()=>run('正在确认进度…',async()=>{
+ const picker=$('candidate')
+ if(!picker.value||picker.dataset.game!==game||world)return
+ const {key,n}=JSON.parse(picker.value)
+ const hit=await call({action:'position-confirm',key,n,frame:Number(picker.dataset.frame)})
+ scene.value=hit.key;line.value=hit.n
+ await read(null,hit.session)
+ await refresh()
+})
 $('pause').onclick=()=>run('更新观察设置…',()=>refresh(!enabled))
 $('resume').onclick=()=>run('正在恢复进度…',async()=>{
  const hit=latest
@@ -809,7 +848,13 @@ async function advanceWorld(change){
  const next=await call({...ref(),action:'world-step',...change})
  await openWorld(next.world,who.value)
 }
-$('template').onclick=()=>{$('graph').value=JSON.stringify(linearGraph(info,route,scene.value),null,2)}
+$('parseRoutes').onclick=()=>run('正在解析分支…',async()=>{
+ if($('graph').value.trim()&&!confirm('用新的路线草稿替换编辑框内容？已保存的世界线不受影响。'))return
+ const {graph,warnings,endpoints}=await call({action:'route-draft',key:scene.value,n:Number(line.value)})
+ $('graph').value=JSON.stringify(graph,null,2)
+ $('routeReport').textContent=['从当前标签段首开始 · '+Object.keys(graph.nodes).length+' 个节点 · '+endpoints.length+' 个无出边节点（未必是结局）','仅为静态草稿，请核对后再建档。',...warnings].join('\n')
+})
+$('template').onclick=()=>{$('routeReport').textContent='' ;$('graph').value=JSON.stringify(linearGraph(info,route,scene.value),null,2)}
 $('createWorld').onclick=()=>run('建立存档…',async()=>{
  const graph=JSON.parse($('graph').value)
  const next=await call({action:'world-create',name:$('worldName').value.trim(),graph})
@@ -831,6 +876,7 @@ $('reloadWorld').onclick=$('world').onchange=()=>run('读取存档…',async()=>
  await loadGame(game)
 })
 async function loadGame(id){
+ $('routeReport').textContent=''
  resetGwl();$('gwlMessage').textContent=''
  $('sideWish').value=''
  $('quickContinue').hidden=true

@@ -86,6 +86,16 @@ def handle(data, api_key=""):
     from .game_library import catalog
 
     action = data.get("action")
+    if action in (
+        "models",
+        "model-install",
+        "model-check",
+        "model-unload",
+        "model-cancel",
+    ):
+        from .model_center import handle as models
+
+        return models(data, api_key)
     if action == "pick":
         return dict(game=catalog.choose(data.get("mode")))
     if action == "games":
@@ -101,6 +111,17 @@ def handle(data, api_key=""):
     if not isinstance(game_id, str) or (game_id and game_id not in catalog.games):
         raise ValueError("请重新选择游戏")
     game = catalog.games.get(game_id)
+    if action in ("route-draft", "position-confirm", "ocr-options"):
+        if not game:
+            raise ValueError("请先选择已登记的游戏")
+        if action == "ocr-options":
+            return game.configure_ocr(data)
+        if action == "position-confirm":
+            return game.confirm_position(data)
+        from .route_parser import draft
+
+        with game.guard:
+            return draft(game.routes, game.book, data.get("key"), data.get("n"))
     if isinstance(action, str) and action.startswith("asset-"):
         from .media import handle as media_request
 
@@ -157,6 +178,7 @@ def handle(data, api_key=""):
     book = game.book.copy() if game else {**library(), DEMO: OPENING}
     if action in ("gwl-knowledge-export", "gwl-preview", "gwl-import"):
         from . import gwl_knowledge
+
         payload = data.get("file")
         if action == "gwl-knowledge-export" or (
             isinstance(payload, str) and payload.startswith(gwl_knowledge.PREFIX)

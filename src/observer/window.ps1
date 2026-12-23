@@ -18,7 +18,21 @@ $game = Get-Process -Id $GameId
 if ($ReaderParent -and (($env:GAL_EXE -and $game.Path -ne $env:GAL_EXE) -or (!$env:GAL_EXE -and $game.ProcessName -ne 'SenrenBanka'))) { throw 'Unexpected game' }
 $handle = $game.MainWindowHandle
 if (!$handle.ToInt64()) { throw 'No game window' }
-$engine = [Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]::TryCreateFromUserProfileLanguages()
+$ocrType = [Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]
+$settings = ''
+$topPercent = 65
+if ($ReaderParent -and $env:GAL_OCR -and (Test-Path -LiteralPath $env:GAL_OCR)) {
+    $settings = [IO.File]::ReadAllText($env:GAL_OCR)
+    $options = $settings | ConvertFrom-Json
+    if ($options.top -ge 0 -and $options.top -le 90) { $topPercent = [int]$options.top }
+}
+if ($settings -and $options.language -in @('zh-Hans','ja')) {
+    $language = [Windows.Globalization.Language,Windows.Globalization,ContentType=WindowsRuntime]::new($options.language)
+    $engine = $ocrType::TryCreateFromLanguage($language)
+    if (!$engine) { [Console]::WriteLine('LANGUAGE'); return }
+} else {
+    $engine = $ocrType::TryCreateFromUserProfileLanguages()
+}
 if (!$engine) { throw 'Install a Windows OCR language first' }
 $asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
     $_.Name -eq 'AsTask' -and $_.IsGenericMethod -and $_.GetParameters().Count -eq 1 -and
@@ -50,6 +64,7 @@ $index = 0
 do {
     if ($ReaderParent -and (Test-Path -LiteralPath $env:GAL_PAUSE)) { break }
     if ($ReaderParent -and !(Get-Process -Id $ReaderParent -ErrorAction SilentlyContinue)) { break }
+    if ($ReaderParent -and $env:GAL_OCR -and (Test-Path -LiteralPath $env:GAL_OCR) -and [IO.File]::ReadAllText($env:GAL_OCR) -cne $settings) { break }
     if ($game.HasExited) { break }
     if ([GameWindow]::IsIconic($handle)) {
         Start-Sleep -Milliseconds 350
@@ -69,7 +84,7 @@ do {
     $timestamp = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     $lines = @(Read-ImageText $image)
     $dialogue = @()
-    if ($game.ProcessName -eq 'SenrenBanka') {
+    if ($game.ProcessName -eq 'SenrenBanka' -and !$settings) {
         # This game's white outlined subtitles sit in the bottom quarter.
         $box = New-Object Drawing.Rectangle([int]($rect.Width * .235), [int]($rect.Height * .76), [int]($rect.Width * .62), [int]($rect.Height * .235))
         $region = $image.Clone($box, [Drawing.Imaging.PixelFormat]::Format32bppArgb)
@@ -83,8 +98,9 @@ do {
         $dialogue = @(Read-ImageText $region)
         $region.Dispose()
     }
-    if ($ReaderParent -and $game.ProcessName -ne 'SenrenBanka') {
-        $box = New-Object Drawing.Rectangle(0, [int]($rect.Height * .65), $rect.Width, [int]($rect.Height * .34))
+    if ($ReaderParent -and ($settings -or $game.ProcessName -ne 'SenrenBanka')) {
+        $y = [int]($rect.Height * $topPercent / 100)
+        $box = New-Object Drawing.Rectangle(0, $y, $rect.Width, ($rect.Height - $y))
         $region = $image.Clone($box, [Drawing.Imaging.PixelFormat]::Format32bppArgb)
         $dialogue = @(Read-ImageText $region)
         $region.Dispose()

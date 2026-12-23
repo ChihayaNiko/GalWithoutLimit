@@ -1,0 +1,272 @@
+"""Fixed local model inventory and serialized background operations."""
+
+import gc
+import os
+import platform
+import shutil
+import sys
+import threading
+from importlib.util import find_spec
+from pathlib import Path
+from . import local_qwen, voice_setup
+from .story_index import RUN
+
+ROOT = voice_setup.ROOT
+TEXT = {
+    "bge": [
+        (
+            "Xenova/bge-small-zh-v1.5/resolve/main/onnx/model_quantized.onnx",
+            "bge/model_quantized.onnx",
+            "15b717c382bcb518ba457b93ea6850ede7f4f1cd8937454aa06972366cd19bcc",
+        ),
+        (
+            "Xenova/bge-small-zh-v1.5/resolve/main/tokenizer.json",
+            "bge/tokenizer.json",
+            "48cea5d44424912a6fd1ea647bf4fe50b55ab8b1e5879c3275f80e339e8fae26",
+        ),
+    ],
+    "llm": [
+        (
+            "unsloth/Qwen3.5-9B-GGUF/resolve/main/" + local_qwen.WEIGHTS.name,
+            local_qwen.WEIGHTS.name,
+            "dc2a39aef291f91a9116ad214058da0d86eb648743a124bd8c333787c4b9c91c",
+        )
+    ],
+}
+LOCK = threading.Lock()
+job = {}
+cancel = threading.Event()
+
+
+class Cancelled(Exception):
+    pass
+
+
+def progress(filename, done, total):
+    if cancel.is_set():
+        raise Cancelled
+    with LOCK:
+        job.update(filename=filename, done=done, total=total)
+
+
+def hardware():
+    info = [
+        platform.system(),
+        platform.machine(),
+        f"Python {platform.python_version()}",
+        f"{os.cpu_count()} 线程",
+    ]
+    try:
+        if os.name == "nt":
+            import ctypes
+
+            status = (ctypes.c_ulonglong * 8)()
+            status[0] = 64
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+                info.append(f"{status[1] / 2**30:.1f} GB 内存")
+        else:
+            info.append(
+                f"{os.sysconf('SC_PHYS_PAGES') * os.sysconf('SC_PAGE_SIZE') / 2**30:.1f} GB 内存"
+            )
+    except (ValueError, OSError, AttributeError):
+        pass
+    torch = sys.modules.get("torch")
+    if torch and hasattr(torch, "cuda") and torch.cuda.is_initialized():
+        gpu = torch.cuda.get_device_properties(0)
+        info.append(f"{gpu.name} · {gpu.total_memory / 2**30:.1f} GB 显存")
+    return " · ".join(info)
+
+
+NAMES = {
+    "cloud": "DeepSeek · 剧情生成",
+    "llm": "Qwen3.5 9B · 资料分析",
+    "bge": "BGE Small zh · 检索",
+    "vad": "Silero VAD · 人声检测",
+    "sense": "SenseVoice INT8 · 转写",
+    "ecapa": "ECAPA · 声纹",
+    "qwen": "Qwen3-TTS 0.6B · 配音",
+}
+DEPS = {
+    "llm": ["llama_cpp"],
+    "bge": ["onnxruntime", "sqlite_vec", "tokenizers"],
+    "vad": ["silero_vad", "onnxruntime", "torch"],
+    "sense": ["sherpa_onnx"],
+    "ecapa": ["speechbrain", "torchaudio"],
+    "qwen": ["qwen_tts", "torch", "soundfile", "scipy", "numpy"],
+}
+
+
+def files(name):
+    if name in TEXT:
+        return [RUN / rel for _, rel, _ in TEXT[name]]
+    if name == "sense":
+        return [ROOT / "sense/model.int8.onnx", ROOT / "sense/tokens.txt"]
+    if name in voice_setup.REPOS:
+        import json
+
+        return [
+            ROOT / name / f
+            for f in json.loads(
+                Path(voice_setup.__file__).with_name("voice_weights.json").read_text()
+            )[name]
+        ]
+    return []
+
+
+def size(p):
+    try:
+        return p.stat().st_size
+    except OSError:
+        return 0
+
+
+def inventory(api_key):
+    from . import voice, story_index
+
+    models = []
+    for name, label in NAMES.items():
+        paths = files(name)
+        missing = [
+            m
+            for m in DEPS.get(name, [])
+            if not find_spec(m)
+            and not any(
+                (RUN / f / m).is_dir()
+                for f in ("qwen-cuda", "rag-runtime", "rag-tokenizer")
+            )
+        ]
+        complete = all(size(p) > 0 for p in paths)
+        if name == "llm":
+            complete = size(local_qwen.WEIGHTS) == 6577841376
+        partial = sum(size(p.with_suffix(p.suffix + ".part")) for p in paths)
+        if name == "sense":
+            partial = size(ROOT / "sense.tar.bz2.part")
+        loaded = (
+            {"llm": local_qwen.model, "bge": story_index.shared_encoder}.get(
+                name, voice.engine
+            )
+            .cache_info()
+            .currsize
+        )
+        state = (
+            "已加载"
+            if loaded
+            else "缺少权重"
+            if not complete
+            else "缺少依赖"
+            if missing
+            else "待自检"
+        )
+        if name == "cloud":
+            state = "已配置" if api_key else "未配置密钥"
+        models.append(
+            dict(
+                id=name,
+                label=label,
+                state=state,
+                missing=missing,
+                bytes=sum(map(size, paths)),
+                partial=partial,
+                download=bool(paths),
+            )
+        )
+    with LOCK:
+        current = job.copy()
+    return dict(
+        models=models,
+        job=current,
+        host=hardware(),
+        free=shutil.disk_usage(RUN.parent).free,
+    )
+
+
+def work(action, name):
+    from . import voice
+
+    if action == "model-install":
+        if name in TEXT:
+            for url, rel, sha in TEXT[name]:
+                voice_setup.download(
+                    "https://huggingface.co/" + url, RUN / rel, sha, progress
+                )
+        else:
+            voice_setup.install(name, progress)
+        return "权重已校验，请检查依赖并加载自检"
+    if name == "bge":
+        from .story_index import shared_encoder, load_vec
+        import sqlite3
+        from contextlib import closing
+
+        for directory in ("rag-runtime", "rag-tokenizer"):
+            path = str(RUN / directory)
+            if path not in sys.path:
+                sys.path.insert(0, path)
+        with closing(sqlite3.connect(":memory:")) as db:
+            load_vec(db)
+        shared_encoder()(["检索测试"])
+        return "向量检索自检通过"
+    lock, loader = (
+        (local_qwen.LOCK, local_qwen.model)
+        if name == "llm"
+        else (voice.LOCK, voice.engine)
+    )
+    with lock:
+        if action == "model-unload":
+            loader.cache_clear()
+            gc.collect()
+            if "torch" in sys.modules and sys.modules["torch"].cuda.is_available():
+                sys.modules["torch"].cuda.empty_cache()
+            return "已释放模型缓存"
+        loader()
+        return "模型加载自检通过"
+
+
+def run(action, name):
+    try:
+        message = work(action, name)
+    except Cancelled:
+        message = "已暂停，重新下载可续传"
+    except Exception as exc:
+        message = f"失败 · {type(exc).__name__}。请检查网络、依赖和模型文件后重试"
+        if isinstance(exc, ModuleNotFoundError):
+            message = f"缺少依赖 {exc.name}，请检查当前服务的 Python 环境"
+    with LOCK:
+        job.update(running=False, message=message)
+
+
+def handle(data, api_key):
+    action = data["action"]
+    if action == "models":
+        return inventory(api_key)
+    if action == "model-cancel":
+        with LOCK:
+            if not job.get("running") or job.get("action") != "model-install":
+                raise ValueError("没有正在下载的模型")
+            cancel.set()
+            job.update(message="等待当前网络请求结束后暂停")
+        return inventory(api_key)
+    name = data.get("model")
+    allowed = {
+        "model-install": ("bge", "llm", "sense", "qwen", "ecapa"),
+        "model-check": ("llm", "voice", "bge"),
+        "model-unload": ("voice", "llm"),
+    }
+    if name not in allowed.get(action, ()):
+        raise ValueError("无效的模型操作")
+    with LOCK:
+        if job.get("running"):
+            raise ValueError("已有模型任务正在运行")
+        job.clear()
+        cancel.clear()
+        job.update(
+            running=True,
+            action=action,
+            model=name,
+            message={
+                "model-install": "下载并校验中",
+                "model-check": "加载自检中",
+                "model-unload": "正在释放",
+            }[action],
+        )
+    threading.Thread(target=run, args=(action, name), daemon=True).start()
+    return inventory(api_key)

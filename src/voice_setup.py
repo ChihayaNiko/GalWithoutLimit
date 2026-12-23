@@ -22,17 +22,19 @@ REPOS = {
 }
 
 
-def download(url, dest, sha):
+def download(url, dest, sha, progress=None):
     for attempt in range(4):
         try:
-            return transfer(url, dest, sha)
+            return transfer(url, dest, sha, progress)
         except (OSError, HTTPException, ValueError):
             if attempt == 3:
                 raise
             sleep(2**attempt)
 
 
-def transfer(url, dest, sha):
+def transfer(url, dest, sha, progress=None):
+    if progress:
+        progress(dest.name, 0, 0)
     dest.parent.mkdir(parents=True, exist_ok=True)
     if dest.is_file():
         with dest.open("rb") as f:
@@ -44,7 +46,15 @@ def transfer(url, dest, sha):
     req = Request(url, headers={"Range": f"bytes={offset}-"} if offset else {})
     with urlopen(req, timeout=60) as res:
         with tmp.open("ab" if res.status == 206 else "wb") as out:
-            shutil.copyfileobj(res, out)
+            total = (
+                int(res.headers.get("Content-Length", 0)) + out.tell()
+                if progress
+                else 0
+            )
+            while chunk := res.read(128 * 1024):
+                out.write(chunk)
+                if progress:
+                    progress(dest.name, out.tell(), total)
     with tmp.open("rb") as f:
         if hashlib.file_digest(f, "sha256").hexdigest() != sha:
             tmp.unlink()
@@ -52,13 +62,14 @@ def transfer(url, dest, sha):
     tmp.replace(dest)
 
 
-def install(name):
+def install(name, progress=None):
     if name == "sense":
         archive = ROOT / "sense.tar.bz2"
         download(
             f"https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/{SENSE}.tar.bz2",
             archive,
             "7305f7905bfcf77fa0b39388a313f3da35c68d971661a65475b56fb2162c8e63",
+            progress,
         )
         target = ROOT / name
         target.mkdir(exist_ok=True)
@@ -80,6 +91,7 @@ def install(name):
             f"https://modelscope.cn/models/{repo}/resolve/master/{path}",
             ROOT / name / path,
             sha,
+            progress,
         )
 
 

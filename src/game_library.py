@@ -80,6 +80,17 @@ class Game(Watcher):
         self.book = {}
         self.report = {}
         self.matcher = Matcher({})
+        self.routes = {}
+        self.frame_id = 0
+        self.ocr_path = self.folder / "ocr.json"
+        self.ocr = dict(language="auto", top=65)
+        if self.ocr_path.is_file():
+            try:
+                saved = json.loads(self.ocr_path.read_text("utf8"))
+                if isinstance(saved, dict):
+                    self.ocr = self.ocr_options(saved)
+            except (ValueError, OSError):
+                pass
         self.last_seen = None
         self.guard = threading.RLock()
         self.pending = threading.Event()
@@ -155,7 +166,8 @@ class Game(Watcher):
 
         def job():
             try:
-                scripts, report = scan(self.root)
+                routes = {}
+                scripts, report = scan(self.root, routes)
                 matcher = Matcher(scripts)
                 with self.guard:
                     if self.stopped:
@@ -170,6 +182,9 @@ class Game(Watcher):
                     self.book = {**scripts, **self.observed}
                     self.report = report
                     self.matcher = matcher
+                    self.routes = routes
+                    self.last_seen = None
+                    self.frame_id += 1
                     self.error = (
                         ""
                         if self.sync_allowed
@@ -179,7 +194,12 @@ class Game(Watcher):
                         last = json.loads(self.path.read_text(encoding="utf8"))
                         self.latest = (
                             last
-                            if last["n"] <= len(self.book.get(last["key"], []))
+                            if 1 <= last["n"] <= len(self.book.get(last["key"], []))
+                            and (
+                                "signature" not in last
+                                or last["signature"]
+                                == self.signature(last["key"], last["n"])
+                            )
                             else None
                         )
                     self.index.ready = False
@@ -233,8 +253,18 @@ class Game(Watcher):
         with self.guard:
             if self.last_seen == (session, speaker, text):
                 return
+            if not self.last_seen or self.last_seen[0] != session:
+                self.matcher.reset()
+            if self.matcher.previous == (
+                None if speaker == "未知" else speaker,
+                self.matcher.clean(text),
+            ):
+                return
             self.last_seen = (session, speaker, text)
-            hit = self.matcher.match(text)
+            self.frame_id += 1
+            hit = self.matcher.match(text, speaker)
+            if self.matcher.candidates:
+                return
             if hit:
                 key, n = hit
             else:
@@ -249,8 +279,64 @@ class Game(Watcher):
                 self.book[key] = rows
                 n = len(rows)
                 self.pending.set()
-            self.latest = dict(key=key, n=n, time=stamp, session=session)
+            self.latest = dict(
+                signature=self.signature(key, n),
+                key=key,
+                n=n,
+                time=stamp,
+                session=session,
+                reason=self.matcher.reason or "仅 OCR 记录",
+            )
             save(self.path, self.latest)
+
+    def signature(self, key, n):
+        return hashlib.sha256(json.dumps(self.book[key][n - 1]).encode()).hexdigest()
+
+    @staticmethod
+    def ocr_options(data):
+        language, top = data.get("language"), data.get("top")
+        if (
+            language not in ("auto", "zh-Hans", "ja")
+            or type(top) is not int
+            or not 0 <= top <= 90
+        ):
+            raise ValueError("请选择自动、中文或日语，起始高度为 0 到 90")
+        return dict(language=language, top=top)
+
+    def configure_ocr(self, data):
+        opts = self.ocr_options(data)
+        with self.guard:
+            save(self.ocr_path, opts)
+            self.ocr = opts
+            self.frame_id += 1
+            self.matcher.reset()
+            self.last_seen = None
+            return opts
+
+    def confirm_position(self, data):
+        import time
+
+        with self.guard:
+            hit = (data.get("key"), data.get("n"))
+            if (
+                data.get("frame") != self.frame_id
+                or type(hit[1]) is not int
+                or not any((c["key"], c["n"]) == hit for c in self.matcher.candidates)
+            ):
+                raise ValueError("识别位置已变化，请重新选择")
+            cursor = dict(
+                signature=self.signature(*hit),
+                key=hit[0],
+                n=hit[1],
+                time=int(time.time() * 1000),
+                session=self.last_seen[0],
+                reason="手动确认",
+            )
+            save(self.path, cursor)
+            self.latest = cursor
+            self.matcher.reset()
+            self.matcher.tail = [self.matcher.lines[hit[0]][hit[1] - 1]]
+            return cursor
 
     def status(self):
         with self.guard:
@@ -269,6 +355,9 @@ class Game(Watcher):
                 **state,
                 scenes={k: len(v) for k, v in self.book.items()},
                 live=bool(self.exe),
+                ocr=self.ocr,
+                frame=self.frame_id,
+                candidates=self.matcher.candidates,
             )
 
 

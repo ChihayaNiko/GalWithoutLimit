@@ -104,7 +104,7 @@ def readable(path):
     )
 
 
-def scan(root):
+def scan(root, routes=None):
     if not root.is_dir():
         raise ValueError("目录暂不可用")
     book = {}
@@ -118,10 +118,15 @@ def scan(root):
             raise RuntimeError("文本过多，请选择更小的剧本目录")
 
     def add(key, raw, ext):
-        lines = [r for r in parse(decode_text(raw, None), ext) if len(r[1]) <= 2000]
+        text = decode_text(raw, None)
+        lines = [r for r in parse(text, ext) if len(r[1]) <= 2000]
         if not lines or key in book:
             report["skipped"] += 1
             return False
+        if routes is not None and ext in (".rpy", ".ks"):
+            from .route_parser import sections
+
+            routes[key] = sections(text, ext, len(lines))
         book[key] = lines
         return True
 
