@@ -125,3 +125,22 @@ body{padding:0 16px 44px}header{justify-content:center;gap:4px;padding:12px 0;ma
 #visualGrid details,#visualProfiles details{margin:8px 0;padding:8px;font-size:14px}
 #visualGrid button{font-size:14px;margin:3px}
 #visualMessage,#visualJob{display:block;margin:10px 0;overflow-wrap:anywhere}
+
+#setupBox h2,#setupBox h3{margin:0}
+.setupChoices{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
+.setupChoices article{display:flex;align-items:flex-start;flex-direction:column;padding:20px;border-radius:14px;background:#f2f5f2}
+.setupChoices article+article{background:#faf0f2}
+.setupChoices small{color:#466c62;font-weight:600}
+.setupChoices article+article small{color:#903d59}
+.setupChoices h3{font-size:22px;font-family:"Songti SC",serif}
+.setupChoices p,#cloudSetup p{margin:6px 0 16px;color:#575665}
+.setupChoices button{margin-top:auto}
+#setupHint{margin:14px 0 0}
+#modelHost{color:#73717c}
+#setupProgress{width:100%;margin-top:12px;accent-color:#903d59}
+#modelJob:not(:empty){margin-top:10px}
+#modelJob button{padding:3px 12px;margin-left:10px}
+#cloudSetup{border-top:1px solid #e8ded0;margin-top:18px;padding-top:15px}
+#sessionKey{min-width:0;flex:1 1 180px}
+#modelAdvanced>summary{font-weight:600}
+@media(max-width:630px){.setupChoices{grid-template-columns:1fr;gap:10px}.setupChoices article{padding:14px}.setupChoices button{width:100%}}

@@ -88,6 +88,7 @@ def handle(data, api_key=""):
     action = data.get("action")
     if action in (
         "models",
+        "model-setup",
         "model-install",
         "model-check",
         "model-unload",

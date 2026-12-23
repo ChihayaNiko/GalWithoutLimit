@@ -11,6 +11,7 @@ MODEL = "Qwen3.5-9B-Q5_K_M"
 WEIGHTS = RUN / (MODEL + ".gguf")
 CONTEXT = 8192
 LOCK = threading.Lock()
+MANAGED = False
 
 
 @lru_cache(maxsize=1)
@@ -21,9 +22,9 @@ def model():
         )
     # Keep the CUDA wheel and its dependencies separate from the CPU environment.
     runtime = RUN / "qwen-cuda"
-    if runtime.is_dir():
+    if runtime.is_dir() and not MANAGED:
         sys.path.insert(0, str(runtime))
-    if sys.platform == "win32":
+    if sys.platform == "win32" and not MANAGED:
         cuda = RUN / "cuda13" / "nvidia" / "cu13" / "bin" / "x86_64"
         if cuda.is_dir():
             os.environ["PATH"] = os.pathsep.join(
@@ -32,13 +33,14 @@ def model():
     try:
         import llama_cpp
 
-        if not llama_cpp.llama_supports_gpu_offload():
+        gpu = llama_cpp.llama_supports_gpu_offload()
+        if not gpu and not MANAGED:
             raise RuntimeError("当前 llama.cpp 不支持 GPU，请检查 CUDA 运行库。")
         return llama_cpp.Llama(
             model_path=str(WEIGHTS),
             n_ctx=CONTEXT,
             n_threads=6,
-            n_gpu_layers=-1,
+            n_gpu_layers=-1 if gpu else 0,
             n_batch=256,
             n_ubatch=128,
             flash_attn=True,

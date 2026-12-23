@@ -49,9 +49,27 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <div class="row"><button class="link" data-go="detail">← 游戏详情</button><label>当前游戏　<select id="games"></select></label></div>
 <h1 id="heading" tabindex="-1"></h1></div>
 <div data-panel="settings" hidden>
-<section><div class="row"><h2>模型管理中心</h2><button id="modelRefresh">刷新状态</button></div>
-<small id="modelHost"></small><p id="modelJob" role="status"></p><div id="modelRows"></div><div id="voiceOps"></div>
-<small>下载只安装权重。检索与本地分析依赖见 setup-reading.ps1，配音需在 requirements-voice.txt 环境启动服务。Silero 随依赖安装。四个语音模型一起加载，卸载后可按需重新加载。</small><p id="modelState"></p><small>云端生成使用 DeepSeek。请在本地服务配置 DEEPSEEK_API_KEY 后重启。游戏资料包可直接导入，无需运行千问。</small></section>
+<section id="setupBox">
+<div class="row"><h2>选择游玩方式</h2><button id="modelRefresh" class="link">刷新状态</button></div>
+<div class="setupChoices">
+<article><small>无需下载模型</small><h3>低配游玩</h3>
+<p>已有 .gwl 文件？直接导入剧情，使用本机已有的游戏素材。</p>
+<button data-go="gwl">导入 GWL 游玩 →</button></article>
+<article><small id="setupBadge">正在检测设备…</small><h3>完整功能</h3>
+<p>剧情检索与分析、图片识别与绘制、中日配音。自动安装运行组件并检查模型。</p>
+<button class="primary" id="fullSetup" disabled>一键下载并配置</button></article>
+</div>
+<p id="setupHint"></p><small id="modelHost"></small>
+<progress id="setupProgress" aria-label="完整配置步骤" hidden></progress>
+<div id="modelJob" role="status"></div>
+<div id="cloudSetup"><b>云端剧情生成</b>　<small id="modelState"></small>
+<p>只有生成新剧情才需要自己的 DeepSeek 密钥。密钥仅在本次本地服务运行期间生效，云端调用可能产生费用。</p>
+<div class="row"><input type="password" id="sessionKey" aria-label="DeepSeek API 密钥" autocomplete="off" placeholder="粘贴 DeepSeek API 密钥" maxlength="256"><button id="setSessionKey">本次使用</button></div>
+<small id="keyStatus" role="status"></small></div>
+</section>
+<details id="modelAdvanced"><summary>高级设置 · 模型管理中心</summary>
+<small>单独下载只安装权重。完整模式默认使用轻量绘图组合，原版大模型可单独选装。</small>
+<div id="modelRows"></div><div id="voiceOps"></div></details>
 <section><h2>播放器</h2><div class="row"><label>文字大小　<select id="fontSize"><option value="18">小</option><option value="21" selected>标准</option><option value="26">大</option></select></label>
 <label>音乐音量　<input type="range" id="volume" min="0" max="100" value="70"></label></div></section>
 <details id="storagePanel"><summary>本地存储与备份</summary>
@@ -277,7 +295,7 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <script type="module">
 import {visualPanel} from './visual.js'
 import {modelCenter} from './model-center.js'
-modelCenter(call)
+modelCenter(call,()=>{if(info){info.cloud=true;refresh().catch(e=>status(e.message))}})
 import {libraryUI} from './library.js'
 import {editorStorage} from './storage.js'
 import {theatre} from './play.js'
@@ -381,11 +399,11 @@ async function call(body){
 async function run(message,fn){
  if(busy)return
  busy=true;status(message)
- document.querySelectorAll('input,select,textarea,button').forEach(e=>{if(!e.closest('#theatre'))e.disabled=true})
+ document.querySelectorAll('input,select,textarea,button').forEach(e=>{if(!e.closest('#theatre,#setupBox,#modelAdvanced'))e.disabled=true})
  try{await fn();status('')}catch(e){status(e.message)}
  finally{
  busy=false
- document.querySelectorAll('input,select,textarea,button').forEach(e=>{if(!e.closest('#theatre'))e.disabled=false})
+ document.querySelectorAll('input,select,textarea,button').forEach(e=>{if(!e.closest('#theatre,#setupBox,#modelAdvanced'))e.disabled=false})
  $('analyze').disabled=!ready||!info?.cloud
  for(const id of ['go','decide','review'])$(id).disabled=!info?.cloud
  $('read').disabled=!scene.value

@@ -142,7 +142,7 @@ def size(p):
 
 
 def inventory(api_key):
-    from . import voice, story_index
+    from . import voice, story_index, full_setup
 
     models = []
     for name, label in NAMES.items():
@@ -196,6 +196,7 @@ def inventory(api_key):
     with LOCK:
         current = job.copy()
     return dict(
+        setup=full_setup.plan(),
         models=models,
         job=current,
         host=hardware(),
@@ -230,7 +231,7 @@ def work(action, name):
         import sqlite3
         from contextlib import closing
 
-        for directory in ("rag-runtime", "rag-tokenizer"):
+        for directory in () if local_qwen.MANAGED else ("rag-runtime", "rag-tokenizer"):
             path = str(RUN / directory)
             if path not in sys.path:
                 sys.path.insert(0, path)
@@ -255,8 +256,14 @@ def work(action, name):
 
 
 def run(action, name):
+    from . import full_setup
+
+    success = False
     try:
-        message = work(action, name)
+        message = full_setup.run() if action == "model-setup" else work(action, name)
+        success = True
+    except full_setup.SetupError as exc:
+        message = str(exc)
     except Cancelled:
         message = "已暂停，重新下载可续传"
     except Exception as exc:
@@ -266,7 +273,7 @@ def run(action, name):
         if isinstance(exc, ModuleNotFoundError):
             message = f"缺少依赖 {exc.name}，请检查当前服务的 Python 环境"
     with LOCK:
-        job.update(running=False, message=message)
+        job.update(running=False, message=message, success=success, filename="")
 
 
 def handle(data, api_key):
@@ -275,13 +282,24 @@ def handle(data, api_key):
         return inventory(api_key)
     if action == "model-cancel":
         with LOCK:
-            if not job.get("running") or job.get("action") != "model-install":
+            if not job.get("running") or job.get("action") not in (
+                "model-install",
+                "model-setup",
+            ):
                 raise ValueError("没有正在下载的模型")
             cancel.set()
-            job.update(message="等待当前网络请求结束后暂停")
+            job.update(message="当前步骤结束后暂停")
         return inventory(api_key)
     name = data.get("model")
+    if action == "model-setup":
+        from . import full_setup
+
+        if not full_setup.plan()["supported"]:
+            raise ValueError(
+                "完整模式需要受支持的 64 位系统和 Python 3.11 或 3.12，仍可直接玩 GWL。"
+            )
     allowed = {
+        "model-setup": (None,),
         "model-install": ("bge", "llm", "sense", "qwen", "ecapa", *visual_models.REPOS),
         "model-check": ("llm", "voice", "bge", *visual_models.REPOS),
         "model-unload": ("voice", "llm", *visual_models.REPOS),
@@ -298,6 +316,7 @@ def handle(data, api_key):
             action=action,
             model=name,
             message={
+                "model-setup": "检查磁盘与运行环境",
                 "model-install": "下载并校验中",
                 "model-check": "加载自检中",
                 "model-unload": "正在释放",

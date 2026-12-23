@@ -86,10 +86,11 @@ class StoryIndex:
         self.ready = False
         rows = list(chunks(book))
         self.state = dict(stage="加载向量模型", count=0, total=len(rows))
+        from . import local_qwen
         runtime = str(RUN / "rag-runtime")
-        if runtime not in sys.path:
+        if not local_qwen.MANAGED and runtime not in sys.path:
             sys.path.insert(0, runtime)
-        if str(RUN / "rag-tokenizer") not in sys.path:
+        if not local_qwen.MANAGED and str(RUN / "rag-tokenizer") not in sys.path:
             sys.path.insert(0, str(RUN / "rag-tokenizer"))
         self.encoder = encoder or shared_encoder()
         with closing(self.connect()) as db:

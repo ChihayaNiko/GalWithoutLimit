@@ -106,7 +106,17 @@ class GameHandler(BaseHTTPRequestHandler):
             data = self.read_json(12 * 1024 * 1024) if path in ("/api/export", "/api/reading") else self.read_json()
             if path == "/api/reading":
                 from src.reading import handle
-                result = handle(data, self.harness.api_key)
+                if data.get("action") in ("session-key", "model-setup"):
+                    host = self.headers.get("Host","").split(":")[0].lower()
+                    if not origin or host not in ("127.0.0.1","localhost"):
+                        return self.reply_json(403, {"error":"请使用本机设置页面。"})
+                if data.get("action") == "session-key":
+                    key = data.get("key")
+                    if not isinstance(key,str) or not 10 <= len(key) <= 256 or not key.isascii() or not key.isprintable() or " " in key:
+                        raise ValueError("请检查密钥是否完整，且不含空格。")
+                    self.server.reading_key = key
+                    return self.reply_json(200, {"ok":True})
+                result = handle(data, getattr(self.server,"reading_key",self.harness.api_key))
                 if data.get("action") in ("play-asset", "play-voice"):
                     return self.reply(200, *result)
                 return self.reply_json(200, result)
@@ -197,6 +207,8 @@ def load_local_config():
 
 
 def main():
+    from src.full_setup import activate
+    activate()
     load_local_config()
     api_key = os.getenv("DEEPSEEK_API_KEY", "").strip()
     port = int(os.getenv("GAL_PORT", "4173"))

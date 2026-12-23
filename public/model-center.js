@@ -1,7 +1,7 @@
 const $=id=>document.getElementById(id)
 const amount=n=>n>=1000000000?(n/1000000000).toFixed(2)+' GB':(n/1000000).toFixed(1)+' MB'
 
-export function modelCenter(call){
+export function modelCenter(call,onCloud){
  let timer,serial=0
  function control(label,action,model,locked){
   const button=document.createElement('button')
@@ -18,13 +18,29 @@ export function modelCenter(call){
   clearTimeout(timer)
   const id=++serial
   try{
-   const {host,free,models,job}=await call({action,model})
+   const {host,free,models,job,setup}=await call({action,model})
    if(id!==serial)return
    $('modelHost').textContent=host+' · 可用磁盘 '+amount(free)
-   $('modelJob').textContent=job.message?((models.find(m=>m.id===job.model)?.label||'配音组合')+' · '+job.message):''
-   if(job.running&&job.action==='model-install'){
+   const full=job.action==='model-setup', running=!!job.running
+   const start=$('fullSetup'), meter=$('setupProgress')
+   const insufficient=setup.free<setup.required
+   start.disabled=running||!setup.supported||insufficient
+   start.textContent=full&&running?'配置中…':full&&job.success===false?'继续配置':setup.ready?'重新校验并修复':'一键下载并配置'
+   $('setupBadge').textContent=setup.ready?'已完成本地配置':'模型共约 '+amount(setup.total)
+   $('setupHint').textContent=!setup.supported?'此设备暂不支持一键安装，请使用 Python 3.11 或 3.12 和支持的 64 位系统。':
+    insufficient?'磁盘空间不足，还需腾出约 '+amount(setup.required-setup.free)+'。':
+    setup.ready?'本地功能已就绪。校验时只补全缺失或损坏的文件。':
+    '预计还需下载约 '+amount(setup.remaining)+' 模型，含运行环境及临时空间请预留约 '+amount(setup.required)+'。配置期间可离开此页，请保持本地服务运行。'
+   $('modelState').textContent=models.find(m=>m.id==='cloud')?.state||''
+   meter.hidden=!(full&&running)
+   meter.max=job.steps||1
+   if(job.step)meter.value=job.step-1+(job.total?Math.min(job.done/job.total,1):0)
+   else meter.removeAttribute('value')
+   const label=full?(running&&job.step?'第 '+job.step+' / '+job.steps+' 步':'完整配置'):(models.find(m=>m.id===job.model)?.label||'配音组合')
+   $('modelJob').textContent=job.message?label+' · '+job.message:''
+   if(running&&(full||job.action==='model-install')){
     if(job.filename)$('modelJob').append(' · '+job.filename+' '+amount(job.done)+(job.total?' / '+amount(job.total):''))
-    $('modelJob').append(control('暂停下载','model-cancel',null,false))
+    $('modelJob').append(control('暂停','model-cancel',null,false))
    }
    const list=$('modelRows')
    list.replaceChildren()
@@ -42,6 +58,22 @@ export function modelCenter(call){
    $('voiceOps').replaceChildren(control('配音组合自检','model-check','voice',job.running),control('卸载配音组合','model-unload','voice',job.running))
    if(job.running)timer=setTimeout(()=>update(),1800)
   }catch(e){if(id===serial)$('modelJob').textContent=e.message}
+ }
+ $('fullSetup').onclick=()=>{
+  $('fullSetup').disabled=true
+  $('modelJob').textContent='正在检查配置…'
+  update('model-setup')
+ }
+ $('setSessionKey').onclick=async()=>{
+  const field=$('sessionKey'), key=field.value.trim()
+  if(!key){$('keyStatus').textContent='请先输入密钥。';return}
+  field.value=''
+  try{
+   await call({action:'session-key',key})
+   $('keyStatus').textContent='已设为本次服务使用的密钥，尚未发起云端调用。'
+   onCloud()
+   update()
+  }catch(e){$('keyStatus').textContent=e.message}
  }
  $('modelRefresh').onclick=()=>update()
  document.querySelectorAll('[data-go="settings"]').forEach(b=>b.addEventListener('click',()=>update()))
