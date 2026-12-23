@@ -3,7 +3,7 @@
 import logging
 import sqlite3
 from contextlib import ExitStack, closing
-from itertools import chain
+from .story_query import understand, shortlist
 
 from .ranking import rank
 from .story_text import Lexicon, in_scope
@@ -110,26 +110,38 @@ class RagEngine:
         hits, original, vector = self._candidates(book, ranges, turns, query, world)
         self._fill_visible(hits, vector)
         lexicon = Lexicon.visible(book, ranges, getattr(world, "view", None))
-        ranked = rank(
-            query, hits, limit * 5, speakers(hits[:original]), lexicon=lexicon
-        )
-        # Tail fallback is lazy, so large scripts do not need a second result list.
-
-        tail = (
-            dict(r, level="tail")
-            for r, _ in reversed(hits[:original])
-            if r["level"] == 0
-        )
-        selected = select(book, chain(ranked, tail), limit)
+        names = speakers(hits[:original])
+        plan = understand(query, sorted(names), lexicon.aliases)
+        ranked = self._rank(plan, hits, lexicon, names, limit, vector)
+        selected = select(book, ranked, limit)
         return [
             dict(
                 scene=r["scene"],
                 first=r["first"],
                 last=r["last"],
                 text=excerpt(r["text"], query, 720),
+                confidence=r["confidence"],
             )
             for r in selected
         ]
+
+    def _rank(self, plan, hits, lexicon, names, limit, vector):
+        if vector is not None:
+            try:
+                with closing(self.index.connect()) as db:
+                    return shortlist(
+                        plan,
+                        hits,
+                        lexicon,
+                        names,
+                        limit,
+                        db,
+                        self.index.encoder,
+                        vector,
+                    )
+            except (sqlite3.Error, ImportError, OSError, RuntimeError):
+                logging.warning("Using local rules for reranking")
+        return shortlist(plan, hits, lexicon, names, limit)
 
     def _fill_visible(self, hits, vector):
         # Partial chunks and ephemeral paragraphs have no reusable full-block vector.
@@ -152,13 +164,23 @@ class RagEngine:
         except Exception:
             logging.warning("Visible excerpts will use lexical retrieval where needed")
 
-    def for_play(self, world, query, actors, rows):
+    def for_play(self, world, query, actors, rows, mode="side", memories=()):
         hits, original, vector = self._candidates(
             world.book, world.ranges, world.turns, query, world
         )
         self._fill_visible(hits, vector)
         sources = {
             (r["scene"], r["line"]): r["id"] for r in rows if r["kind"] == "原文"
+        }
+        # For extracted facts keep all contributing source lines, not just the last.
+        fact_refs = {
+            r["id"]: [
+                sources[r["scene"], n]
+                for n in r.get("lines", [r.get("line")])
+                if (r["scene"], n) in sources
+            ]
+            for r in rows
+            if r.get("origin") in ("agent1", "agent2", "graph")
         }
         paragraphs = iter(r["id"] for r in rows if r["kind"] == "续写")
         for i, (hit, _) in enumerate(hits):
@@ -174,14 +196,35 @@ class RagEngine:
             and ("known" not in r or set(actors).issubset(r["known"]))
             and (r.get("origin") == "ledger" or in_scope(r, world.ranges))
         )
-        lexicon = Lexicon.visible(world.book, world.ranges, world.view, rows)
-        ranked = rank(query, hits, 24, actors, lexicon=lexicon)
-        selected = select(world.book, ranked, 4)
+        visible = [
+            r for r in rows if "known" not in r or set(actors).issubset(r["known"])
+        ]
+        lexicon = Lexicon.visible(world.book, world.ranges, world.view, visible)
+        plan = understand(query, actors, lexicon.aliases, memories)
+        limit = 5 if mode == "side" else 8
+        ranked = self._rank(plan, hits, lexicon, actors, limit, vector)
+        selected = select(world.book, ranked, limit)
         related = [dict(id=r["id"], text=excerpt(r["text"], query)) for r in selected]
         count = sum(score is not None for _, score in hits)
         return related, dict(
             mode="hybrid" if count else "lexical",
             candidates=len(hits),
+            variants=len(plan.queries),
+            intents=list(plan.intents),
+            time=plan.time,
+            citations=[
+                dict(
+                    id=r["id"],
+                    confidence=r["confidence"],
+                    level=r["level"],
+                    refs=[
+                        sources[r["scene"], n] for n in range(r["first"], r["last"] + 1)
+                    ]
+                    if r["level"] in (1, 2)
+                    else fact_refs.get(r["id"]) or [r["id"]],
+                )
+                for r in selected
+            ],
             vectors=count,
             hits=[r["id"] for r in related],
             levels=[r["level"] for r in selected],
@@ -206,14 +249,27 @@ def select(book, ranked, limit):
     result = []
     spans = set()
     seen = set()
-    for row in ranked:
-        if len(result) >= limit:
-            break
-        hit = expand(book, row)
+    remaining = [expand(book, row) for row in ranked]
+    for hit in remaining:
+        sample = hit["text"][:1200]
+        hit["_shingles"] = set(zip(sample, sample[1:]))
+    fingerprints = []
+    while remaining and len(result) < limit:
+
+        def utility(hit):
+            words = hit["_shingles"]
+            duplicate = max(
+                (len(words & old) / max(1, len(words | old)) for old in fingerprints),
+                default=0,
+            )
+            return hit.get("_score", 0) - 0.32 * duplicate
+
+        hit = max(remaining, key=utility)
+        remaining.remove(hit)
         text = hit["text"].strip()
         if not text or text in seen:
             continue
-        if hit["level"] in (1, 2, "tail"):
+        if hit["level"] in (1, 2):
             positions = {
                 (hit["scene"], n) for n in range(hit["first"], hit["last"] + 1)
             }
@@ -221,5 +277,6 @@ def select(book, ranked, limit):
                 continue
             spans.update(positions)
         seen.add(text)
+        fingerprints.append(hit.pop("_shingles"))
         result.append(hit)
     return result

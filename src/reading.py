@@ -287,7 +287,13 @@ def handle(data, api_key=""):
         hits = search_path(index, book, [(key, 1, n)], [], query.strip(), limit=4)
         return dict(
             evidence=[
-                dict(first=h["first"], last=h["last"], text=h["text"]) for h in hits
+                dict(
+                    first=h["first"],
+                    last=h["last"],
+                    text=h["text"],
+                    confidence=h["confidence"],
+                )
+                for h in hits
             ]
         )
     if action == "knowledge":

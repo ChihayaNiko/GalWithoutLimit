@@ -147,7 +147,9 @@ class Worlds(TestCase):
         current = self.call(None, key="混合", n=3)
         self.assertNotIn("丙", current["cast"])
         self.assertEqual(current["context"], "甲：甲线独有")
-        matches = str(self.call("search", query="标记"))
+        # Both matching lines are outside this route. Never pad with unrelated text.
+        self.assertEqual(self.call("search", query="标记")["evidence"], [])
+        matches = str(self.call("search", query="船票 甲线独有"))
         self.assertIn("共同的船票", matches)
         self.assertIn("甲线独有", matches)
         self.assertNotIn("互斥标记", matches)

@@ -60,6 +60,14 @@ function graph(track,end){
  }
  canvas.setAttribute('aria-label',track.points.map(([t,v])=>'第'+t+'轮 '+v).join('，'))
 }
+export function threadNotes(state){
+ const rows=[]
+ const describe=(label,topic,item)=>label+' · '+topic+' · 第 '+item.turn+' 轮 · '+item.text
+ for(const [topic,item] of Object.entries(state.promises||{}))rows.push(describe('尚未兑现',topic,item))
+ for(const [topic,item] of Object.entries(state.threads||{}))rows.push(describe('未解线索',topic,item))
+ for(const item of (state.closed||[]).slice(-6).reverse())rows.push(describe(item.kind,item.topic,item))
+ return rows
+}
 export function timeline(data,turns,who){
  const names=[...new Set([who,...Object.keys(data.states)])]
  fill('stateName',names.map(n=>[n,n]),$('stateName').value)
@@ -76,7 +84,7 @@ export function timeline(data,turns,who){
    const notes=[]
    if(st.goal)notes.push('目标 · '+st.goal.text)
    if(st.emotion)notes.push('近期情绪 · '+st.emotion.text)
-   for(const v of Object.values(st.promises))notes.push('尚未兑现 · '+v.text)
+   notes.push(...threadNotes(st))
    for(const [k,v] of Object.entries(st.pending))notes.push('观察中 · '+k+'（'+v.length+'/3 轮）')
    for(const [k,v] of Object.entries(st.traits))notes.push('长期变化 · '+k+'（第 '+v.support.join('、')+' 轮）')
    for(const [target,scores] of Object.entries(st.relations))notes.push('对'+target+' · '+Object.entries(scores).map(([k,v])=>k+(v>0?'+':'')+v).join('，'))
@@ -86,6 +94,12 @@ export function timeline(data,turns,who){
   for(let i=turns.length-1;i>=0;i--){
    const t=turns[i],events=(t.events||[]).filter(e=>e.name===name)
    const lines=events.map(e=>e.kind+(e.target?' → '+e.target+' '+(e.delta>0?'+':'')+e.delta:'')+' · '+e.text+'\n第 '+e.ref+' 段「'+e.quote+'」'+(e.confirmation?'\n第 '+e.confirmationRef+' 段「'+e.confirmation+'」':''))
+   const retrieval=t.trace?.[0]?.retrieval
+   if(retrieval?.citations){
+    const labels={direct:'文本匹配',semantic:'语义相关',context:'背景参考'}
+    const refs=retrieval.citations.map(c=>c.id+' · '+labels[c.confidence]+' · '+c.refs.join('、'))
+    lines.push('本轮检索依据\n'+(refs.join('\n')||'没有相关证据'))
+   }
    if(t.corrections?.length)lines.push('已修正 · '+t.corrections.join('；'))
    if(t.plans)lines.push('行动意向 · '+t.plans)
    if(lines.length)textBox(root,'第 '+(i+1)+' 轮 · '+events.length+' 条变化',lines.join('\n\n'))

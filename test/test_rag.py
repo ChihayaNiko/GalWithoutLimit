@@ -85,8 +85,8 @@ class Retrieval(TestCase):
     def test_stale_vectors_and_partial_route(self):
         self.f.book["雨天"][0][1] = "新内容"
         evidence = search_path(self.index, self.f.book, [("雨天", 1, 7)], [], "治疗", 1)
-        self.assertEqual(evidence[0]["first"], 7)
-        self.assertEqual(evidence[0]["last"], 7)
+        # Edited away the only related line. The tail is not evidence.
+        self.assertEqual(evidence, [])
 
     def test_only_encode_visible_part_of_incomplete_chunk(self):
         seen = []

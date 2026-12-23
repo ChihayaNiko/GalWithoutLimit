@@ -35,10 +35,10 @@ def bm25(query, texts, lexicon=None, cached=None):
         yield sum(idf[k] * n * 2.2 / (n + norm) for k, n in row.items())
 
 
-EARLY = re.compile("最初|第一次|最早|初次|当初|初遇|起初")
-LATE = re.compile("现在|目前|最新|最近|如今|后来|最终")
+EARLY = re.compile("最初|第一次|最早|初次|当初|初遇|起初|初めて|一番最初|出会った頃")
+LATE = re.compile("现在|目前|最新|最近|如今|后来|最终|今の|現在|今では|最後|その後")
 RELATION = re.compile(
-    "关系|朋友|同伴|恋人|家人|师徒|搭档|婚约|和好|决裂|信任|疏远|约定|告白"
+    "关系|朋友|同伴|恋人|家人|师徒|搭档|婚约|和好|决裂|信任|疏远|约定|告白|約束|信頼|仲直り|友達|関係"
 )
 
 

@@ -6,7 +6,17 @@ from collections import defaultdict
 from .profiles import Visibility, compact, for_writer
 
 AXES = ("熟悉", "信任", "好感", "亲密", "依赖", "戒备", "愧疚")
-KINDS = (*AXES, "经历", "重要经历", "约定", "履约", "获悉", "情绪", "目标", "成长")
+TRACKS = {"约定": "promises", "伏笔": "threads"}
+UPDATES = {
+    "推进约定": "promises",
+    "履约": "promises",
+    "取消约定": "promises",
+    "约定失效": "promises",
+    "推进伏笔": "threads",
+    "回收伏笔": "threads",
+    "伏笔失效": "threads",
+}
+KINDS = (*AXES, *TRACKS, *UPDATES, "经历", "重要经历", "获悉", "情绪", "目标", "成长")
 FADE = 12
 
 
@@ -43,10 +53,10 @@ def event(raw, actors=None, paragraphs=None):
         ):
             raise ValueError("关系变化须明确方向及 1–10 的变化量。")
         result.update(target=target, delta=delta)
-    if kind in ("成长", "约定", "履约"):
+    if kind == "成长" or kind in TRACKS or kind in UPDATES:
         topic = raw.get("topic") or (text[:40] if kind == "约定" else "")
         if not clean(topic, 40) or not compact(topic):
-            raise ValueError("成长和约定需要可追踪的主题。")
+            raise ValueError("成长、约定和伏笔需要可追踪的主题。")
         result["topic"] = topic.strip()
     return result
 
@@ -75,13 +85,21 @@ def replay(ledger, query="", *, initial=None, checkpoint=None):
                     relations={},
                     memory=[],
                     promises={},
+                    threads={},
+                    closed=[],
                     traits={},
                     pending={},
                     emotion="",
                     goal="",
                 ),
             )
+            state.setdefault("threads", {})
+            state.setdefault("closed", [])
             row = dict(turn=turn, text=e["text"], kind=k)
+            if k in TRACKS or k in UPDATES:
+                row.update(quote=e["quote"], topic=e["topic"])
+                if raw.get("ref"):
+                    row["ref"] = raw["ref"]
             if k == "获悉":
                 row["quote"] = e["quote"]
             if k in AXES:
@@ -96,17 +114,29 @@ def replay(ledger, query="", *, initial=None, checkpoint=None):
                 state["emotion"] = row
             elif k == "目标":
                 state["goal"] = row
-            elif k == "约定":
+            elif k in TRACKS:
                 topic = e["topic"]
-                promises = state["promises"]
-                if topic in promises and promises[topic]["text"] != row["text"]:
+                active = state[TRACKS[k]]
+                if topic in active and active[topic]["text"] != row["text"]:
                     topic = f"{topic}（第{turn}轮）"
-                    if topic in promises:
-                        raise ValueError("同轮不同约定须使用不同主题。")
-                promises[topic] = row
-            elif k == "履约":
-                state["promises"].pop(e["topic"], None)
-                state["memory"].append(row)
+                    if topic in active:
+                        raise ValueError("同轮不同约定或伏笔须使用不同主题。")
+                active[topic] = dict(row, topic=topic, opened=turn)
+            elif k in UPDATES:
+                topic = e["topic"]
+                active = state[UPDATES[k]]
+                previous = active.get(topic)
+                # Old saves may contain an unmatched fulfillment. Preserve it as history.
+                if not previous and k != "履约":
+                    raise ValueError("未找到本角色正在推进的主题。")
+                if previous:
+                    row["opened"] = previous.get("opened", previous["turn"])
+                if k.startswith("推进"):
+                    active[topic] = row
+                else:
+                    active.pop(topic, None)
+                    state["closed"].append(row)
+                    state["memory"].append(row)
             elif k == "成长":
                 topic = e["topic"]
                 observations = tendencies[name, topic]
@@ -168,6 +198,8 @@ def recall(state, query):
         )
     for topic, v in state["promises"].items():
         lines.append("尚未兑现 " + topic + "：" + v["text"])
+    for topic, v in state.get("threads", {}).items():
+        lines.append("未解线索 " + topic + "：" + v["text"])
     for m in reversed(state["memory"]):
         if not m["faded"]:
             lines.append(m["kind"] + "：" + m["text"])
@@ -310,7 +342,19 @@ def extract_events(paragraphs, actors, states, client):
                     and any(a in quote for a in actors)
                 ):
                     continue
-                replay([[*events, e]])
+                if e["kind"] in UPDATES:
+                    field = UPDATES[e["kind"]]
+                    if e["topic"] not in states.get(e["name"], {}).get(field, {}):
+                        continue
+                    if any(
+                        x["name"] == e["name"]
+                        and x.get("topic") == e["topic"]
+                        and UPDATES.get(x["kind"]) == field
+                        for x in events
+                    ):
+                        continue
+                else:
+                    replay([[x for x in [*events, e] if x["kind"] not in UPDATES]])
                 if e not in events:
                     events.append(e)
             except ValueError:
@@ -319,20 +363,20 @@ def extract_events(paragraphs, actors, states, client):
             raise ValueError("请核对人物、正文原句、连续关键词与关系变化。")
         return shared_promises(events, actors, paragraphs)
 
-    topics = {
-        a: [
-            topic
-            for key in ("promises", "pending", "traits")
-            for topic in states.get(a, {}).get(key, {})
-        ][:16]
-        for a in actors
-    }
+    # Keep topic types separate so one busy category cannot hide all the others.
+    topics = {}
+    for a in actors:
+        topics[a] = {}
+        for key in ("promises", "threads", "pending", "traits"):
+            names = list(states.get(a, {}).get(key, {}))
+            names.sort(key=lambda t: any(t in p for p in paragraphs), reverse=True)
+            topics[a][key] = names[:12]
     return structured(
         client,
         "续写事件提取",
         """你只负责记录本轮已经发生的事实。按当事人分别记录，只记亲历或明确获悉，不把他人内心、未同意的计划当成事实。双方已确认的约定各记一条，两条使用相同 topic 并引用具体约定内容，不能只引用“好”或“一言为定”。不可从主题名单臆造情节。获悉须尽可能引用带本人名字和明确知情动作的整句。
 返回 {"events":[{"name":"人物原名","kind":"经历","text":"本人亲历的事","quote":"原句"}]}。优先提取明确约定、记忆和关系变化，最多8条，每条 text 限40字。quote 必须逐字连续摘自正文中的某一段，text 保留原句的连续关键词。无依据返回 {"events":[]}。
-kind 限经历、重要经历、约定、履约、获悉、情绪、目标、成长、熟悉、信任、好感、亲密、依赖、戒备、愧疚。约定、履约、成长必须加 topic（沿用先前短主题）。成长仅记录克服原有障碍或持续改变的行为，不记录一次情绪。关系维度必须加 target 和整数 delta（增加1至10，降低-1至-10），同一方向同一维度合并，不能自动反推对方。name 和 target 只能用名单中的人名。""",
+kind 限经历、重要经历、约定、推进约定、履约、取消约定、约定失效、伏笔、推进伏笔、回收伏笔、伏笔失效、获悉、情绪、目标、成长、熟悉、信任、好感、亲密、依赖、戒备、愧疚。约定、伏笔、各自的推进与结束事件、成长必须加 topic。推进与结束只能使用本人已存在的完全相同的主题，须有明确引文。伏笔仅记本人目击的未解线索，不能推断真相。愿望、打算、推测或沉默不代表履约或结束。成长仅记录克服原有障碍或持续改变的行为，不记录一次情绪。关系维度必须加 target 和整数 delta（增加1至10，降低-1至-10），同一方向同一维度合并，不能自动反推对方。name 和 target 只能用名单中的人名。""",
         dict(人物及先前主题=topics, 正文=paragraphs),
         validate,
         1350,

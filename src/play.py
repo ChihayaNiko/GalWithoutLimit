@@ -13,6 +13,7 @@ from .identity import confirmed_route
 from .play_agents import run
 from .profiles import Visibility, for_writer
 from .rag import RagEngine
+from .story_context import author_context, memory_rows
 from .world_snapshot import snapshot
 from .world_state import collect, digest
 from .worldlines import World
@@ -239,13 +240,62 @@ def generate(w, knowledge, mode, data, client, index=None):
     snap = snapshot(w, rows, [], mode)
     recent = w.turns[-1] if w.turns else {}
     previous = recent.get("plan", {}) if recent.get("mode") == mode else {}
-    history = [p for turn in w.turns[-5:] for p in turn["paragraphs"]]
-    notes = [r for r in snap["timeline"] if r.get("origin") == "agent1"]
-    # Keep context bounded even for legacy scripts stored as one long line.
+    states = (w.replay(wish) if isinstance(w, World) else replay(w.ledger, wish))[
+        "states"
+    ]
+    history = [p for turn in w.turns[-20:] for p in turn["paragraphs"]]
+    current = {r["id"] for r in snap["current"]}
+    visible = [
+        r
+        for r in rows
+        if (r.get("origin") != "graph" or r["id"] in current)
+        and ("known" not in r or set(actors).issubset(r["known"]))
+    ]
+    notes = [r for r in visible if r.get("origin") == "agent1"]
+    facts = [r for r in visible if r["id"] in current]
     tail = [dict(row, text=row["text"][-450:]) for row in snap["tail"]]
-    related, retrieval = RagEngine(index).for_play(w, wish, actors, rows)
+    memories = memory_rows(states, actors, wish)
+    related, retrieval = RagEngine(index).for_play(
+        w, wish, actors, visible, mode, memories
+    )
+    materials, reports = author_context(
+        mode,
+        dict(
+            related=related,
+            threads=memories,
+            tail=tail,
+            facts=facts,
+            notes=notes[-40:],
+            recent=history,
+        ),
+        getattr(getattr(index, "encoder", None), "tokenizer", None),
+        retrieval["citations"],
+    )
+    retained = {k for report in reports.values() for k in report["hits"]}
+    citations = [c for c in retrieval["citations"] if c["id"] in retained]
+    retrieval.update(
+        roles=reports,
+        citations=citations,
+        hits=[c["id"] for c in citations],
+        levels=[c["level"] for c in citations],
+    )
+    closed = {
+        m["topic"]
+        for m in memories
+        if m.get("topic") and m["status"] not in ("未履行约定", "未解线索")
+    }
+    closed.difference_update(
+        m.get("topic") for m in memories if m["status"] in ("未履行约定", "未解线索")
+    )
+    previous = (
+        dict(
+            previous,
+            threads=[t for t in previous.get("threads", []) if t not in closed],
+        )
+        if previous
+        else {}
+    )
     base = dict(
-        related=related,
         mode=mode,
         范围="临时插曲，只处理当下情境"
         if mode == "side"
@@ -253,24 +303,29 @@ def generate(w, knowledge, mode, data, client, index=None):
         actors=actors,
         player=wish,
         brief=brief,
-        tail=tail,
-        facts=snap["current"][-12:],
-        notes=notes[-6:],
-        recent=history[-10:],
         previous=previous,
     )
     tools = {
-        "world.get_snapshot": notes[-24:] + snap["current"][-12:],
+        "world.get_snapshot": notes[-24:] + facts[-12:],
         "route.get_choices": [
             r["text"] for r in snap["timeline"] if r["kind"] == "选择"
         ],
         "story.get_history": history,
-        "story.get_open_threads": previous.get("threads", []),
-        "relationship.get_history": [r for r in rows if r["kind"] == "关系"],
+        "story.get_open_threads": [
+            dict(proposal=t) for t in previous.get("threads", [])
+        ]
+        + [
+            m
+            for m in reversed(memories)
+            if m["status"] in ("未履行约定", "未解线索", "最近目标")
+        ],
+        "relationship.get_history": [r for r in visible if r["kind"] == "关系"],
         "scene.get_cast": actors,
     }
 
     def agent(role, context, scope=tools):
+        if role in materials:
+            context = dict(context, **materials[role])
         return run(client, role, context, scope, trace)
 
     ruling = agent("game-master", base)
@@ -279,9 +334,6 @@ def generate(w, knowledge, mode, data, client, index=None):
         raise ValueError("本轮未执行：" + ruling["reason"])
     base["attempt"] = ruling["intent"]
     plan = agent("narrative-director", base)
-    states = (w.replay(wish) if isinstance(w, World) else replay(w.ledger, wish))[
-        "states"
-    ]
     cards, gates, plans = {}, {}, {}
 
     def simulate(name):

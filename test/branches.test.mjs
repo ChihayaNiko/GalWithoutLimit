@@ -26,3 +26,12 @@ test('legacy slot, shared history, rewind and divergent drafts',()=>{
  assert.deepEqual(restored.branches[2].turns,[])
  assert.equal(restored.branches[2].brief,'开始')
 })
+
+test('thread timeline separates open and closed topics and tolerates old saves',async()=>{
+ const {threadNotes}=await import('../public/evolution.js')
+ assert.deepEqual(threadNotes({promises:{}}),[])
+ const notes=threadNotes({promises:{车站:{turn:2,text:'一起出发'}},threads:{怀表:{turn:3,text:'表盖有刻痕'}},closed:[{topic:'信封',kind:'回收伏笔',turn:4,text:'找到寄信人'}]})
+ assert.match(notes[0],/尚未兑现.*车站/)
+ assert.match(notes[1],/未解线索.*怀表/)
+ assert.match(notes[2],/回收伏笔.*信封.*第 4 轮/)
+})

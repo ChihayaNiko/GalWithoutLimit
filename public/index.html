@@ -537,7 +537,8 @@ async function read(person,source=""){
 }
 $('search').onclick=()=>run('检索中…',async()=>{
  const {evidence}=await call({...pos(),action:'search',query:$('query').value})
- $('matches').textContent=evidence.map(r=>(r.scene?r.scene+' · ':'')+'第 '+r.first+'–'+r.last+' 行\n'+r.text).join('\n\n')||'当前进度还没有完整片段，请核对行号或等待建库。'
+ const labels={direct:'文本匹配',semantic:'语义相关',context:'背景参考'}
+ $('matches').textContent=evidence.map(r=>(labels[r.confidence]?labels[r.confidence]+' · ':'')+(r.scene?r.scene+' · ':'')+'第 '+r.first+'–'+r.last+' 行\n'+r.text).join('\n\n')||'当前已读范围内没有找到相关证据，请换个关键词试试。'
 })
 scene.onchange=()=>run('定位中…',async()=>{line.value=scene.value===info.demo?info.scenes[scene.value]:1;await read()})
 line.oninput=invalidate

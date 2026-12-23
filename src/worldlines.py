@@ -251,7 +251,7 @@ class World:
         # Only cache committed history. A candidate turn must never reach disk.
         def signature(n, body):
             return hashlib.sha256(
-                dump(["memory-v1", ledger[:n], body]).encode()
+                dump(["memory-v2", ledger[:n], body]).encode()
             ).hexdigest()
 
         try:
