@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import sqlite3
 from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -23,7 +24,7 @@ KINDS = {
 }
 FIELDS = {
     "sprite": {"character", "expression", "outfit", "pose", "tags"},
-    "background": {"location", "time", "weather", "mood", "season", "tags"},
+    "background": {"location", "time", "weather", "mood", "season", "lighting", "tags"},
     "bgm": {"mood", "tags"},
     "se": {"effect", "tags"},
     "voice": set(),
@@ -39,6 +40,11 @@ class Scope:
     text: str
     status: str
     hashes: dict = field(default_factory=dict)
+    vectors: dict = field(default_factory=dict)
+    recipes: dict = field(default_factory=dict)
+    scores: dict = field(default_factory=dict)
+    previous: dict = field(default_factory=dict)
+    visual_path: Path | None = None
 
 
 def scope(game, scene, line, lower=1):
@@ -111,9 +117,28 @@ def scope(game, scene, line, lower=1):
                     "id": ident,
                     "kind": kind,
                     "labels": effective,
+                    "manual": bool(manual),
                     "tags": json.loads(tags),
                     "meta": json.loads(meta),
                 }
+    from . import visual
+
+    # Enrich a separate snapshot so an unreadable optional index cannot break playback.
+    if (game.folder / "visual.sqlite3").is_file():
+        enriched = Scope(
+            {k: v.copy() for k, v in result.items.items()},
+            result.current,
+            result.speaker,
+            result.text,
+            result.status,
+            result.hashes.copy(),
+        )
+        try:
+            visual.enrich(game, enriched)
+            visual.compose_options(enriched)
+        except (sqlite3.Error, OSError, ValueError, KeyError, TypeError):
+            return result
+        return enriched
     return result
 
 
@@ -162,7 +187,12 @@ def evaluate(view, req):
             view.text,
         ):
             items = []
-    match = rules.rank(items, kind, req.get("query", {}), view.current)
+    if kind in ("sprite", "background") and view.vectors:
+        from .visual import rank
+
+        match = rank(view, kind, req.get("query", {}), items)
+    else:
+        match = rules.rank(items, kind, req.get("query", {}), view.current)
     result = {
         "kind": kind,
         "decision": match["decision"],
@@ -199,6 +229,10 @@ def plan(game, data):
     names = {name for name, _ in calls}
     active = [k for k, tools in cfg["optional"].items() if names.intersection(tools)]
     view = scope(game, data.get("scene"), data.get("line"), data.get("lower", 1))
+    from .visual import prepare
+
+    for req in requests:
+        prepare(view, req)
     results = asyncio.run(call_tools(server_for(view, names), calls))
     output = []
     for rows in results:

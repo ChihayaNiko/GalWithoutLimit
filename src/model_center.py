@@ -8,7 +8,7 @@ import sys
 import threading
 from importlib.util import find_spec
 from pathlib import Path
-from . import local_qwen, voice_setup
+from . import local_qwen, voice_setup, visual_models
 from .story_index import RUN
 
 ROOT = voice_setup.ROOT
@@ -78,6 +78,8 @@ def hardware():
 
 
 NAMES = {
+    "siglip": "SigLIP 2 Base · 图片检索",
+    "vl": "Qwen3-VL 2B · 图片理解",
     "cloud": "DeepSeek · 剧情生成",
     "llm": "Qwen3.5 9B · 资料分析",
     "bge": "BGE Small zh · 检索",
@@ -87,6 +89,8 @@ NAMES = {
     "qwen": "Qwen3-TTS 0.6B · 配音",
 }
 DEPS = {
+    "siglip": ["torch", "torchvision", "transformers", "sentencepiece"],
+    "vl": ["torch", "torchvision", "transformers"],
     "llm": ["llama_cpp"],
     "bge": ["onnxruntime", "sqlite_vec", "tokenizers"],
     "vad": ["silero_vad", "onnxruntime", "torch"],
@@ -97,6 +101,8 @@ DEPS = {
 
 
 def files(name):
+    if name in visual_models.REPOS:
+        return [visual_models.ROOT / name / f for f in visual_models.FILES[name]]
     if name in TEXT:
         return [RUN / rel for _, rel, _ in TEXT[name]]
     if name == "sense":
@@ -148,6 +154,8 @@ def inventory(api_key):
             .cache_info()
             .currsize
         )
+        if name in visual_models.REPOS:
+            loaded = visual_models.loaded(name)
         state = (
             "已加载"
             if loaded
@@ -183,6 +191,16 @@ def inventory(api_key):
 def work(action, name):
     from . import voice
 
+    if name in visual_models.REPOS:
+        if action == "model-install":
+            visual_models.install(name, progress)
+            return "视觉模型权重已校验"
+        if action == "model-unload":
+            visual_models.unload(name)
+            gc.collect()
+            return "视觉模型已卸载"
+        visual_models.load(name)
+        return "视觉模型已加载"
     if action == "model-install":
         if name in TEXT:
             for url, rel, sha in TEXT[name]:
@@ -247,9 +265,9 @@ def handle(data, api_key):
         return inventory(api_key)
     name = data.get("model")
     allowed = {
-        "model-install": ("bge", "llm", "sense", "qwen", "ecapa"),
-        "model-check": ("llm", "voice", "bge"),
-        "model-unload": ("voice", "llm"),
+        "model-install": ("bge", "llm", "sense", "qwen", "ecapa", "siglip", "vl"),
+        "model-check": ("llm", "voice", "bge", "siglip", "vl"),
+        "model-unload": ("voice", "llm", "siglip", "vl"),
     }
     if name not in allowed.get(action, ()):
         raise ValueError("无效的模型操作")

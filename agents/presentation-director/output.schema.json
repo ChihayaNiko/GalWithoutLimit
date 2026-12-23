@@ -40,6 +40,18 @@
             "type": "string",
             "maxLength": 32,
             "pattern": "^[\\w -]+$"
+          },
+          "outfit": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "pattern": "\\S"
+          },
+          "pose": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "pattern": "\\S"
           }
         },
         "required": [
@@ -51,6 +63,30 @@
       },
       "minItems": 1,
       "maxItems": 16
+    },
+    "time": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "pattern": "\\S"
+    },
+    "weather": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "pattern": "\\S"
+    },
+    "lighting": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "pattern": "\\S"
+    },
+    "season": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "pattern": "\\S"
     }
   },
   "required": [

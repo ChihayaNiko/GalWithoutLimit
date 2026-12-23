@@ -61,7 +61,7 @@ export function localStage(call, render, status) {
   const variants=active?.plan?.sprites
   if(!variants||!Object.hasOwn(variants,name))return
   const options=variants[name]
-  const id=name===frame.speaker?options[frame.expression]:Object.values(options).find(Boolean)
+  const id=name===frame.speaker?(active.plan.lineSprites?active.plan.lineSprites[frame.line-1]:options[frame.expression]):Object.values(options).find(Boolean)
   return typeof id==='string'?clip(id):undefined
  }
  function sound(frame,manual){

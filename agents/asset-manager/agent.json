@@ -1,6 +1,6 @@
 {
   "id": "asset-manager",
-  "version": 1,
+  "version": 2,
   "runtime": "local",
   "model": null,
   "required": [
@@ -10,7 +10,9 @@
   "optional": {
     "sprite-analysis": [
       "asset.get_sprite",
-      "asset.get_variants"
+      "asset.get_variants",
+      "visual.get_profile",
+      "visual.plan_composition"
     ],
     "background-analysis": [
       "asset.get_background",
@@ -31,6 +33,7 @@
     "asset.search",
     "asset.inspect",
     "asset.get_scene_assets",
-    "asset.evaluate_match"
+    "asset.evaluate_match",
+    "visual.search_similar"
   ]
 }

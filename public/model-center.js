@@ -9,7 +9,7 @@ export function modelCenter(call){
   button.textContent=label
   button.disabled=locked
   button.onclick=()=>{
-   if(action==='model-install'&&!confirm('将联网下载或校验所选模型权重。千问资料模型约 6.6 GB，配音模型约 2.5 GB。继续吗？'))return
+   if(action==='model-install'&&!confirm('将联网下载或校验所选模型权重。千问资料模型约 6.6 GB，配音模型约 2.5 GB，SigLIP 约 1.54 GB，Qwen3-VL 约 4.27 GB。继续吗？'))return
    update(action,model)
   }
   return button
@@ -34,8 +34,8 @@ export function modelCenter(call){
     name.textContent=m.label
     details.textContent=[m.state,m.bytes?amount(m.bytes):'',m.partial?'已下载 '+amount(m.partial):'',m.missing.length?'缺少 '+m.missing.join('、'):''].filter(Boolean).join(' · ')
     if(m.download)controls.append(control(m.bytes?'补全 / 校验':'下载权重','model-install',m.id,job.running))
-    if(['llm','bge'].includes(m.id))controls.append(control('加载自检','model-check',m.id,job.running))
-    if(m.id==='llm'&&m.state==='已加载')controls.append(control('卸载','model-unload',m.id,job.running))
+    if(['llm','bge','siglip','vl'].includes(m.id))controls.append(control('加载自检','model-check',m.id,job.running))
+    if(['llm','siglip','vl'].includes(m.id)&&m.state==='已加载')controls.append(control('卸载','model-unload',m.id,job.running))
     row.append(name,details,controls)
     list.append(row)
    }

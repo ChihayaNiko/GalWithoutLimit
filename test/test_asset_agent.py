@@ -132,6 +132,11 @@ class AssetAgent(TestCase):
                     "get_cg",
                     "get_voice",
                 )
+            }
+            | {
+                "visual.get_profile",
+                "visual.search_similar",
+                "visual.plan_composition",
             },
         )
         restricted = asset_agent.server_for(scope, {"asset.search", "asset.delete"})

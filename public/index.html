@@ -83,6 +83,15 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <p>扫描当前游戏后，插曲和后日谈会自动匹配已读剧情中的背景、立绘、音乐与音效。文件只在本机处理。</p>
 <div class="row"><select id="mediaMode" aria-label="素材缓存方式"><option value="cache">按需缓存</option><option value="index">仅建索引</option><option value="full">全部缓存</option></select><button id="scanMedia">扫描本地素材</button></div>
 <p id="mediaReport" role="status"></p>
+<h3>图片识别与检索</h3>
+<small>先扫描，再建立索引。基础索引支持缩略图、色彩相似检索和同画布图层组合。可选模型在设置中下载，需安装 requirements-visual.txt。先分析语义再计算向量，可额外索引识别出的面部。</small>
+<div class="row"><select id="visualMode" aria-label="图片分析方式"><option value="basic">基础索引 · 无需模型</option><option value="describe">语义标注 · Qwen3-VL</option><option value="embed">向量索引 · SigLIP 2</option></select><button id="visualBuild">开始分析</button></div>
+<small id="visualJob" role="status"></small>
+<p>浏览范围跟随当前已读进度。文本检索需要加载 SigLIP 2，留空浏览全部已关联立绘与背景。</p>
+<div class="row"><input id="visualText" aria-label="图片描述" placeholder="例如 傍晚的教室" maxlength="200"><select id="visualKind" aria-label="图片类别"><option value="">立绘与背景</option><option value="sprite">立绘</option><option value="background">背景</option></select>
+<select id="visualRegion" aria-label="向量区域"><option value="full">整图</option><option value="subject">透明图主体</option><option value="face">面部</option></select><button id="visualSearch">检索 / 浏览</button></div>
+<small id="visualMessage" role="status"></small><div id="visualProfiles"></div><div id="visualGrid"></div>
+<div id="visualPages" hidden><button id="visualPrev">上一页</button><button id="visualNext">下一页</button></div>
 <h3>手动覆盖</h3><p>选择本次游玩要用的立绘、背景和音乐。素材只在本页使用，切换作品或退出播放器时清空。</p>
 <small>仅在本页读取。背景用场景名，人物图用人物名或「人物名-表情」，音乐用 bgm-calm、bgm-rain、bgm-night 或 bgm-warm，音效用 se-标签。支持 PNG、JPEG、WebP、MP3、OGG 和 WAV。</small>
 <input type="file" multiple id="mediaFiles" accept="image/png,image/jpeg,image/webp,audio/*"></section></div>
@@ -259,6 +268,7 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <div id="storageError" role="alert"></div></main>
 <div id="status" role="status"></div>
 <script type="module">
+import {visualPanel} from './visual.js'
 import {modelCenter} from './model-center.js'
 modelCenter(call)
 import {libraryUI} from './library.js'
@@ -269,6 +279,7 @@ import {decode,encode,fork,timeline} from './evolution.js'
 const $=id=>document.getElementById(id)
 const scene=$('scene'),line=$('line'),who=$('who'),brief=$('brief'),wish=$('wish')
 let game='',info,turns=[],index=0,busy=false,ready=false
+const resetVisual=visualPanel(call,()=>({game,...(world?ref():{scene:scene.value,line:Number(line.value)})}))
 const ui=libraryUI((id,view='detail',savedId)=>run('切换游戏…',async()=>{
  if(id!==game)await loadGame(id)
  ui.show(view)
@@ -468,6 +479,7 @@ function render(){
  }
 }
 function invalidate(){
+ resetVisual()
  $('playPoint').textContent='请在下方定位到已读的剧情行。'
  $('sideStart').disabled=true;$('castChips').replaceChildren();$('castCount').textContent='';$('playCast').replaceChildren()
  resetPreview();$('evolutionBody').textContent='';$('relationPlot').hidden=true;revision++;store=null;$('branches').hidden=true;clearPortrait();$('cards').replaceChildren();knowledgeRows=[];$('matches').textContent='';$('query').value='';$('lookup').hidden=true;ready=false;$('analyze').disabled=true;$('editor').hidden=true;$('context').textContent='';who.replaceChildren();turns=[];status('')}
@@ -983,6 +995,7 @@ $('playEnd').onclick=()=>run('建立存档并推演人物行动…',()=>startEnd
 $('scanMedia').onclick=()=>run('正在扫描素材…',async()=>{
  const target=game
  if(!target){$('mediaReport').textContent='请先添加并选择本地游戏。';return}
+ resetVisual()
  $('mediaReport').textContent='正在读取游戏文件，首次扫描可能需要一些时间。'
  try{
   const r=await call({action:'asset-scan',mode:$('mediaMode').value})

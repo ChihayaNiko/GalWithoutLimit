@@ -22,6 +22,37 @@ def build(view, allowed, limit):
                     break
         return out
 
+    @tool("visual.get_profile")
+    async def profile(character: str):
+        """Visible character attributes, without paths or vector bytes."""
+        from .visual import profiles
+
+        item = profiles(view).get(character)
+        return [{k: v[:limit] for k, v in item.items()}] if item else []
+
+    @tool("visual.search_similar")
+    async def similar(asset_id: str, region: str = "full"):
+        """Compare existing visible image descriptors in memory."""
+        from .visual import search
+
+        if asset_id not in view.vectors:
+            return []
+        return [
+            r
+            for r in search(view, "", asset_id, region=region, native=False)
+            if r["id"] != asset_id
+        ][:limit]
+
+    @tool("visual.plan_composition")
+    async def composition(character: str, expression: str):
+        """List compatible base and overlay pairs for one visible character."""
+        return [
+            dict(id=i, layers=list(pair))
+            for i, pair in view.recipes.items()
+            if view.items[i]["labels"].get("character") == character
+            and view.items[i]["labels"].get("expression") == expression
+        ][:limit]
+
     @tool("asset.search")
     async def search(kind: str, term: str = ""):
         """Search visible labels and tags within this scene."""

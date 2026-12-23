@@ -61,7 +61,20 @@ class Features(TestCase):
         with TemporaryDirectory() as d, patch.object(center, "ROOT", Path(d)):
             result = center.handle({"action": "models"}, "PRIVATE_KEY")
             self.assertNotIn("PRIVATE_KEY", str(result))
-            self.assertEqual(len(result["models"]), 7)
+            self.assertEqual(
+                {m["id"] for m in result["models"]},
+                {
+                    "cloud",
+                    "vad",
+                    "llm",
+                    "bge",
+                    "sense",
+                    "qwen",
+                    "ecapa",
+                    "siglip",
+                    "vl",
+                },
+            )
             with self.assertRaises(ValueError):
                 center.handle({"action": "model-install", "model": "../bad"}, "")
 

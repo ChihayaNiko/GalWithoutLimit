@@ -197,6 +197,7 @@ WEIGHTS = {
     "weather": 10,
     "mood": 10,
     "season": 10,
+    "lighting": 10,
     "pose": 10,
     "outfit": 15,
     "expression": 20,

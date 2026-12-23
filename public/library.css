@@ -116,3 +116,12 @@ body{padding:0 16px 44px}header{justify-content:center;gap:4px;padding:12px 0;ma
 #modelJob,#routeReport{display:block;white-space:pre-line;overflow-wrap:anywhere;color:#326354}
 #voiceOps{margin:12px 0}
 @media(max-width:630px){#modelRows .modelRow{display:block}.modelRow small{display:block}}
+
+#visualGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr));gap:14px;margin:14px 0}
+#visualGrid article{background:#f5f1ec;padding:12px;border-radius:12px;min-width:0;overflow-wrap:anywhere}
+#visualGrid img{display:block;width:100%;height:164px;object-fit:contain;background:repeating-conic-gradient(#ede6dd 0 25%,#fffaf5 0 50%) 0/20px 20px;border-radius:8px}
+#visualGrid b,#visualGrid label,#visualGrid small{display:block;margin:6px 0}
+#visualGrid input,#visualGrid select{width:100%;box-sizing:border-box}
+#visualGrid details,#visualProfiles details{margin:8px 0;padding:8px;font-size:14px}
+#visualGrid button{font-size:14px;margin:3px}
+#visualMessage,#visualJob{display:block;margin:10px 0;overflow-wrap:anywhere}

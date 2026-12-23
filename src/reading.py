@@ -122,6 +122,10 @@ def handle(data, api_key=""):
 
         with game.guard:
             return draft(game.routes, game.book, data.get("key"), data.get("n"))
+    if isinstance(action, str) and action.startswith("visual-"):
+        from .visual import handle as visuals
+
+        return visuals(game, data)
     if isinstance(action, str) and action.startswith("asset-"):
         from .media import handle as media_request
 

@@ -272,10 +272,15 @@ def portable(turn):
     # Keep the frozen v1 turn schema. v2 stores sound cues separately.
     stage = result["presentation"]
     if isinstance(stage, dict) and isinstance(stage.get("cues"), list):
-        result["presentation"] = dict(stage, cues=[
-            {k: v for k, v in cue.items() if k != "effect"} if isinstance(cue, dict) else cue
-            for cue in stage["cues"]
-        ])
+        result["presentation"] = {
+            "scene": stage.get("scene"),
+            "mood": stage.get("mood"),
+            "cues": [
+                {k: v for k, v in cue.items() if k not in ("effect", "outfit", "pose")}
+                if isinstance(cue, dict) else cue
+                for cue in stage["cues"]
+            ],
+        }
     return result
 
 

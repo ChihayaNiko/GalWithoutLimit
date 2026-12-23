@@ -15,6 +15,7 @@ from src.web_jobs import Usage, WebJobs
 ROOT = Path(__file__).resolve().parent
 JOBS = WebJobs(ROOT / "runs", {"assets":[]})
 FILES = {
+    "/visual.js": ("visual.js", "text/javascript; charset=utf-8"),
     "/model-center.js": ("model-center.js", "text/javascript; charset=utf-8"),
     "/library.js": ("library.js", "text/javascript; charset=utf-8"),
     "/library.css": ("library.css", "text/css; charset=utf-8"),
