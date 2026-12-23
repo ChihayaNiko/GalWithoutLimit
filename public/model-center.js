@@ -79,3 +79,17 @@ export function modelCenter(call,onCloud){
  $('modelRefresh').onclick=()=>update()
  document.querySelectorAll('[data-go="settings"]').forEach(b=>b.addEventListener('click',()=>update()))
 }
+
+export function indexSummary(s){
+ const parts=[s.stage,'OCR 暂存 '+(s.buffered||0)+' 句','待处理 '+(s.queued||0)+' 个场景']
+ if(s.reused)parts.push('跳过 '+s.reused+' 个未变场景')
+ if(s.stable)parts.push('沿用 '+s.stable+' 个片段')
+ if(s.sentences!=null)parts.push('新编码 '+s.sentences+' 句、'+s.passages+' 个片段')
+ if(s.hit_rate!=null&&(s.hits||s.sentences||s.passages))parts.push('缓存命中 '+s.hit_rate+'%')
+ if(s.cache_bytes!=null)parts.push('向量 '+(s.cache_bytes/1048576).toFixed(2)+' MiB')
+ if(s.writes!=null)parts.push('更新 '+s.writes+' 条索引记录')
+ if(s.elapsed_ms!=null)parts.push('原文索引用时 '+s.elapsed_ms+' ms')
+ if(s.history_pending)parts.push('续写向量待补算')
+ else if(s.history_updated)parts.push('补算续写 '+s.history_updated+' 段')
+ return parts.join(' · ')
+}

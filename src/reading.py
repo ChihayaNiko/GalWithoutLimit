@@ -112,6 +112,10 @@ def handle(data, api_key=""):
     if not isinstance(game_id, str) or (game_id and game_id not in catalog.games):
         raise ValueError("请重新选择游戏")
     game = catalog.games.get(game_id)
+    if action == "rag-prune":
+        if not game:
+            raise ValueError("请先选择已登记的游戏")
+        return dict(deleted=game.index.prune())
     if action == "rag-rebuild":
         if not game:
             raise ValueError("请先选择已登记的游戏")
@@ -268,7 +272,6 @@ def handle(data, api_key=""):
         from .story_index import search_path
 
         if world:
-
             return dict(
                 evidence=search_path(
                     index,

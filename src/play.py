@@ -81,6 +81,12 @@ def handle(data, book, knowledge, folder, index, api_key, game=None):
 
         result, temporary = restore(data, book, folder)
         if temporary is None:
+            if (
+                action == "gwl-import"
+                and result.get("ref")
+                and hasattr(index, "queue_history")
+            ):
+                index.queue_history()
             return result
         result["ref"] = register(scope, temporary, len(result["turns"]))
         return result
@@ -109,8 +115,10 @@ def handle(data, book, knowledge, folder, index, api_key, game=None):
             if session:
                 del _sessions[token]
             return {}
-        if not media and action != "gwl-export" and (
-            action != "play-turn" or data.get("send") is not True or not api_key
+        if (
+            not media
+            and action != "gwl-export"
+            and (action != "play-turn" or data.get("send") is not True or not api_key)
         ):
             raise ValueError("请配置 DeepSeek 并确认发送本轮资料。")
         if not media:

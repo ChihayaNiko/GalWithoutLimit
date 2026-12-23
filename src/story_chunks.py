@@ -57,15 +57,23 @@ def scene_boundary(speaker, body):
     )
 
 
-def _semantic(lines, encoder):
+def _semantic(lines, encoder, window=None, informative=None):
     """Find valleys between local context windows, ignoring short reactions."""
     if encoder is None or len(lines) < 16:
         return {}
-    informative = [
-        (i, t)
-        for i, (_, t) in enumerate(lines)
-        if len(t.strip()) >= 4 and not SHORT.fullmatch(t.strip())
-    ]
+    if informative is None:
+        informative = [
+            (i, t)
+            for i, (_, t) in enumerate(lines)
+            if len(t.strip()) >= 4 and not SHORT.fullmatch(t.strip())
+        ]
+    if window:
+        lo, hi = window
+        from bisect import bisect_left
+
+        first = bisect_left(informative, (lo - 3,))
+        last = bisect_left(informative, (hi + 4,))
+        informative = informative[max(0, first - 3) : last + 3]
     if len(informative) < 6:
         return {}
     try:
@@ -104,6 +112,8 @@ def _semantic(lines, encoder):
             )
         }
     except Exception:
+        if getattr(encoder, "strict", False):
+            raise
         logging.warning("Semantic segmentation unavailable, using dialogue boundaries")
         return {}
 
@@ -125,10 +135,41 @@ def _pieces(text, budget, size):
     yield start, text[start:]
 
 
-def _passages(lines, encoder, budget, size):
-    cuts = _semantic(lines, encoder)
+def _passages(lines, encoder, budget, size, base, previous):
+    prior, lo, hi, state = previous or ({}, 0, 0, {})
+    # A changed line affects three neighbours in score space, and six
+    # informative utterances in either direction. Short reactions can be sparse.
+    left, right = lo - base - 11, hi - base + 11
+    informative = None
+    if prior:
+        informative = [
+            (i, t)
+            for i, (_, t) in enumerate(lines)
+            if len(t.strip()) >= 4 and not SHORT.fullmatch(t.strip())
+        ]
+        useful = [i for i, _ in informative]
+        from bisect import bisect_left, bisect_right
+
+        i = bisect_left(useful, lo - base)
+        j = bisect_right(useful, hi - base)
+        left = min(left, useful[i - 6] - 3 if i >= 6 else -1)
+        right = max(right, useful[j + 5] + 3 if j + 5 < len(useful) else len(lines))
+    covered = -1
     start = 0
     while start < len(lines):
+        old = prior.get(base + start)
+        if old:
+            last = old[0] - base
+            if last < len(lines) and (last < left or start > right):
+                state["stable"] += 1
+                yield start, last, 0, old[1]
+                start = last + 1
+                continue
+        if start + 24 > covered:
+            covered = start + 48 if prior else len(lines) + 24
+            cuts = _semantic(
+                lines, encoder, (start, covered) if prior else None, informative
+            )
         speaker, body = lines[start]
         text = f"{speaker}：{body}"
         if size(text) > budget:
@@ -157,7 +198,9 @@ def _passages(lines, encoder, budget, size):
         start = end
 
 
-def segment(book, ranges, rows=(), *, encoder=None, budget=320, size=len):
+def segment(
+    book, ranges, rows=(), *, encoder=None, budget=320, size=len, previous=None
+):
     """L3 is a range, L0/L1 point to it, L2 stores bounded model input, L4 keeps evidence."""
     if budget < 1:
         raise ValueError("分块预算必须为正数")
@@ -186,7 +229,9 @@ def segment(book, ranges, rows=(), *, encoder=None, budget=320, size=len):
             root = prefix + f"scene:{a}"
             result.append(Chunk(root, 3, scene, a, stop - 1, ""))
             lines = book[scene][a - 1 : stop - 1]
-            for i, j, offset, text in _passages(lines, encoder, budget, size):
+            for i, j, offset, text in _passages(
+                lines, encoder, budget, size, a, previous
+            ):
                 result.append(
                     Chunk(
                         prefix + f"passage:{a + i}:{offset}",

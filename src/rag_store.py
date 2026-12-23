@@ -1,18 +1,14 @@
 """Rebuildable per-game index. Only original script is shared across world lines."""
 
-import hashlib
 import json
-from collections import Counter
+
 from importlib.metadata import PackageNotFoundError, version as installed_version
 
 from .story_chunks import segment
-from .story_text import terms
-
-SCHEMA = "story-2.2"
+from .incremental import digest
 
 
-def digest(text):
-    return hashlib.sha256(text.encode()).hexdigest()
+SCHEMA = "story-4.0"
 
 
 def profile(version, dense):
@@ -25,7 +21,7 @@ def profile(version, dense):
     return "|".join([SCHEMA, version if dense else "lexical", *languages])
 
 
-def hierarchy(book, ranges, encoder=None, rows=()):
+def hierarchy(book, ranges, encoder=None, rows=(), previous=None):
     tokenizer = getattr(encoder, "tokenizer", None)
 
     def size(text):
@@ -33,89 +29,157 @@ def hierarchy(book, ranges, encoder=None, rows=()):
             return len(tokenizer.encode(text).ids)
         return len(text)
 
-    return segment(book, ranges, rows, encoder=encoder, size=size)
+    return segment(book, ranges, rows, encoder=encoder, size=size, previous=previous)
 
 
-def build(db, book, encoder, state, version, batch_size, force):
-    db.executescript("""
-    PRAGMA journal_mode=WAL;
-    CREATE TABLE IF NOT EXISTS rag_scenes(scene TEXT PRIMARY KEY,signature TEXT,profile TEXT);
-    CREATE TABLE IF NOT EXISTS rag_chunks(
-        scene TEXT,id TEXT,level INTEGER,first INTEGER,last INTEGER,offset INTEGER,
-        parent TEXT,body TEXT,digest TEXT,terms TEXT,vector BLOB,
-        PRIMARY KEY(scene,id));
-    CREATE INDEX IF NOT EXISTS rag_range ON rag_chunks(scene,level,first,last);
-    """)
+def build(
+    db, book, encoder, state, version, batch_size, force, priority=None, dirty=None
+):
+    from . import incremental as inc
+    import time
+
+    started = time.monotonic()
+    inc.setup(db)
     mode = profile(version, encoder is not None)
     saved = dict(
         db.execute("SELECT scene,signature FROM rag_scenes WHERE profile=?", (mode,))
     )
-    state.update(stage="多粒度剧情建库中", total=len(book), count=0, reused=0)
-    for scene, lines in book.items():
-        signature = digest(json.dumps(lines, ensure_ascii=False, separators=(",", ":")))
-        if not force and saved.get(scene) == signature:
-            state["reused"] += 1
-            state["count"] += 1
-            continue
-        units = hierarchy(book, [(scene, 1, len(lines))], encoder) if lines else []
-        vectors = {}
-        if encoder:
-            if not force and scene in saved:
-                vectors.update(
-                    db.execute(
-                        "SELECT digest,vector FROM rag_chunks WHERE scene=? AND level=2 AND vector IS NOT NULL",
-                        (scene,),
-                    )
-                )
-            pending = {digest(c.text): c.text for c in units if c.level == 2}
-            keys = [key for key in pending if key not in vectors]
-            for pos in range(0, len(keys), batch_size):
-                batch = keys[pos : pos + batch_size]
-                vectors.update(
-                    zip(batch, encoder([pending[k] for k in batch]), strict=True)
-                )
-
-        def record(c):
-            h = digest(c.text) if c.text else None
-            lexical = (
-                json.dumps(Counter(terms(c.text)), ensure_ascii=False)
-                if c.level == 0
-                else None
-            )
-            # L1 offsets locate the focal line inside a clipped window.
-            offset = c.refs[0] - c.first if c.level == 1 else c.offset
-            return (
-                scene,
-                c.id,
-                c.level,
-                c.first,
-                c.last,
-                offset,
-                c.parent,
-                c.text if c.level == 2 else None,
-                h,
-                lexical,
-                vectors.get(h) if c.level == 2 else None,
-            )
-
-        # Publish the hierarchy and the completion marker in one transaction.
-        with db:
-            db.execute("DELETE FROM rag_chunks WHERE scene=?", (scene,))
-            db.executemany(
-                "INSERT INTO rag_chunks VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                map(record, units),
-            )
-            db.execute(
-                "INSERT OR REPLACE INTO rag_scenes VALUES(?,?,?)",
-                (scene, signature, mode),
-            )
-        state["count"] += 1
+    state.update(
+        stage="多粒度剧情建库中",
+        total=len(book),
+        count=0,
+        reused=0,
+        hits=0,
+        sentences=0,
+        passages=0,
+        writes=0,
+        stable=0,
+    )
+    cache = (
+        inc.Cache(db, encoder, version, state, force, batch_size) if encoder else None
+    )
+    signatures = {}
+    shifts = {}
+    waiting = {r[0] for r in db.execute("SELECT scene FROM rag_jobs")}
     with db:
-        for (scene,) in db.execute("SELECT scene FROM rag_scenes").fetchall():
+        for scene, lines in book.items():
+            if (
+                dirty is not None
+                and not force
+                and scene in saved
+                and scene not in dirty
+                and scene not in waiting
+            ):
+                state["reused"] += 1
+                state["count"] += 1
+                continue
+            signature = digest(
+                json.dumps(lines, ensure_ascii=False, separators=(",", ":"))
+            )
+            if not force and saved.get(scene) == signature:
+                state["reused"] += 1
+                state["count"] += 1
+                if scene not in waiting:
+                    continue
+                db.execute(
+                    "DELETE FROM rag_jobs WHERE scene=? AND operation!='force'",
+                    (scene,),
+                )
+                if not db.execute(
+                    "SELECT 1 FROM rag_jobs WHERE scene=?", (scene,)
+                ).fetchone():
+                    continue
+                state["reused"] -= 1
+                state["count"] -= 1
+            signatures[scene] = signature
+            old = dict(
+                db.execute(
+                    "SELECT first,digest FROM rag_units WHERE scene=? AND level=0",
+                    (scene,),
+                )
+            )
+            # Realign an unchanged suffix even if an insertion shifted its line numbers.
+            hashes = [digest(f"{w}：{t}") for w, t in lines]
+            a = 1
+            while a <= len(lines) and old.get(a) == hashes[a - 1]:
+                a += 1
+            shift = len(lines) - len(old)
+            b = len(lines)
+            while b >= a and b - shift >= a and old.get(b - shift) == hashes[b - 1]:
+                b -= 1
+            shifts[scene] = shift
+            b = max(a, b)
+            inc.enqueue(
+                db,
+                scene,
+                "force" if force else "update",
+                0 if scene == priority else 1 if scene.startswith("OCR · ") else 2,
+                a,
+                b,
+                mode,
+            )
+        for (scene,) in db.execute(
+            "SELECT scene FROM rag_scenes UNION SELECT scene FROM rag_jobs"
+        ).fetchall():
             if scene not in book:
-                db.execute("DELETE FROM rag_chunks WHERE scene=?", (scene,))
-                db.execute("DELETE FROM rag_scenes WHERE scene=?", (scene,))
+                for table in ("rag_units", "rag_scenes", "rag_jobs", "rag_index_state"):
+                    db.execute(f"DELETE FROM {table} WHERE scene=?", (scene,))
+    jobs = db.execute(
+        "SELECT scene,operation,first,last FROM rag_jobs ORDER BY priority,updated"
+    ).fetchall()
+    state["queued"] = len(jobs)
+    for scene, op, a, b in jobs:
+        lines = book[scene]
+        with db:
+            db.execute(
+                "UPDATE rag_jobs SET status='running',attempts=attempts+1 WHERE scene=?",
+                (scene,),
+            )
+        try:
+            reuse = scene in saved and op != "force"
+            if cache:
+                cache.force = op == "force"
+            prior = {}
+            if reuse:
+                shift = shifts[scene]
+                for i, j, t in db.execute(
+                    "SELECT first,last,body FROM rag_units WHERE scene=? AND level=2 AND first<last",
+                    (scene,),
+                ):
+                    if j < a:
+                        prior[i] = (j, t)
+                    elif i + shift > b:
+                        prior[i + shift] = (j + shift, t)
+            units = (
+                hierarchy(
+                    book, [(scene, 1, len(lines))], cache, previous=(prior, a, b, state)
+                )
+                if lines
+                else []
+            )
+            if cache:
+                cache([c.text for c in units if c.level == 2])
+            inc.publish(
+                db, scene, lines, units, cache, mode, signatures[scene], state, reuse
+            )
+            state["count"] += 1
+            state["queued"] -= 1
+        except Exception as exc:
+            with db:
+                db.execute(
+                    "UPDATE rag_jobs SET status='failed',error=?,updated=? WHERE scene=?",
+                    (type(exc).__name__, time.time(), scene),
+                )
+            raise
+    with db:
+        db.execute("DROP TABLE IF EXISTS previous_chunks")
         db.execute("DROP TABLE IF EXISTS memories")
+    inc.stats(db, state)
+    state["elapsed_ms"] = round((time.monotonic() - started) * 1000)
+    with db:
+        db.execute(
+            "INSERT OR REPLACE INTO rag_metrics VALUES(1,?)", (json.dumps(state),)
+        )
 
 
 def scoped(db, book, scene, start, end, vector):
@@ -140,15 +204,13 @@ def scoped(db, book, scene, start, end, vector):
         (scene, start, end),
     ):
         if digest(render(n, n)) != h:
-            return list(local(start, end)), {}, {}
+            continue
         counts = json.loads(raw)
         if not isinstance(counts, dict) or not all(
             type(n) is int and n > 0 for n in counts.values()
         ):
             return list(local(start, end)), {}, {}
         tokens[n] = counts
-    if len(tokens) != end - start + 1:
-        return list(local(start, end)), {}, {}
     expr = "vec_distance_cosine(vector,?)" if vector is not None else "NULL"
     args = (vector,) if vector is not None else ()
     rows = db.execute(
@@ -159,10 +221,12 @@ def scoped(db, book, scene, start, end, vector):
     passages = []
     cursor = start
     for a, b, offset, length, h, d in rows:
-        passages.extend(local(cursor, a - 1))
+        if any(n not in tokens for n in range(a, b + 1)):
+            continue
         text = render(a, b)[offset : offset + length]
         if digest(text) != h:
-            return list(local(start, end)), {}, {}
+            continue
+        passages.extend(local(cursor, a - 1))
         passages.append((a, b, text, None if d is None else 1 - d))
         cursor = b + 1
     passages.extend(local(cursor, end))
@@ -176,5 +240,7 @@ def scoped(db, book, scene, start, end, vector):
         """,
         (scene, start - 3, end, start, end),
     ):
+        if any(i not in tokens for i in range(max(start, n - 3), min(end, n + 3) + 1)):
+            continue
         windows[n] = (max(a, start), min(b, end))
     return passages, tokens, windows

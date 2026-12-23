@@ -327,6 +327,8 @@ class World:
             )
         if "turn" in item:
             storage.daily(self.path)
+            if not vectors and hasattr(index,"queue_history"):
+                index.queue_history()
         return dict(world=self.id, revision=self.rev + 1)
 
     def manage(self, data, *, ending=None, imported_turns=(), imported_cursor=None):

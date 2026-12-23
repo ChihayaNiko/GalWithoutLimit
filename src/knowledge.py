@@ -108,7 +108,7 @@ class Knowledge:
         db.execute("PRAGMA foreign_keys=ON")
         return db
 
-    def sync(self, book, priority=None):
+    def sync(self, book, priority=None, *, changed=None):
         self.priority = priority or self.priority
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with closing(self.connect()) as db:
@@ -140,9 +140,12 @@ class Knowledge:
             saved = {
                 (s, a): h
                 for s, a, h in db.execute("SELECT scene,start,digest FROM blocks")
+                if changed is None or s in changed
             }
             with db:
                 for key, lines in book.items():
+                    if changed is not None and key not in changed:
+                        continue
                     # Later investigations can depend on any earlier scene line.
                     dirty = False
                     for start, first, end, digest in windows(lines):

@@ -29,6 +29,36 @@ class Packages(TestCase):
     def read(self, content, action="gwl-import"):
         return reading.handle(dict(action=action, content=content))
 
+    def test_index_only_persistent_import(self):
+        from src.story_index import StoryIndex
+        from unittest.mock import Mock
+        from contextlib import closing
+        from src import storage
+        from threading import Event
+
+        content = self.export(self.turn(self.after())["ref"])
+        with TemporaryDirectory() as tmp, patch.object(reading, "RUN", Path(tmp)):
+            path = Path(tmp) / storage.DB
+            index = StoryIndex(Path(tmp) / "vectors.sqlite3", path)
+            index.encoder = Mock(side_effect=lambda texts: [bytes(1536)] * len(texts))
+            finished = Event()
+            repair = index.repair_history
+            def track():
+                repair()
+                finished.set()
+            with patch("src.story_index.index", index), patch.object(index, "repair_history", track):
+                self.read(content)
+                index.encoder.assert_not_called()
+                index.ready = True
+                self.read(content, "gwl-preview")
+                self.assertFalse(index.repairing)
+                self.read(content)
+                self.assertTrue(finished.wait(5))
+                self.assertFalse(index.state["history_pending"])
+                with closing(storage.connect(path)) as db:
+                    self.assertGreater(db.execute("SELECT count(*) FROM vectors").fetchone()[0], 0)
+                self.assertFalse(index.path.exists())
+
     def test_after_other_device(self):
         a = self.turn(self.after())["ref"]
         b = self.turn(a)["ref"]

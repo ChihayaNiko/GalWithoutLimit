@@ -67,6 +67,10 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <div class="row"><input type="password" id="sessionKey" aria-label="DeepSeek API 密钥" autocomplete="off" placeholder="粘贴 DeepSeek API 密钥" maxlength="256"><button id="setSessionKey">本次使用</button></div>
 <small id="keyStatus" role="status"></small></div>
 </section>
+<section id="ragMonitor" hidden><h2>当前游戏的剧情索引</h2>
+<p id="ragMetrics" role="status"></p>
+<div class="row"><button id="ragPrune">清理未引用向量</button><small id="ragCleaned" role="status"></small></div>
+<small>只清理当前游戏已失效的缓存。保留在用向量、原文和存档。</small></section>
 <details id="modelAdvanced"><summary>高级设置 · 模型管理中心</summary>
 <small>单独下载只安装权重。完整模式默认使用轻量绘图组合，原版大模型可单独选装。</small>
 <div id="modelRows"></div><div id="voiceOps"></div></details>
@@ -294,7 +298,7 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <div id="status" role="status"></div>
 <script type="module">
 import {visualPanel} from './visual.js'
-import {modelCenter} from './model-center.js'
+import {modelCenter,indexSummary} from './model-center.js'
 modelCenter(call,()=>{if(info){info.cloud=true;refresh().catch(e=>status(e.message))}})
 import {libraryUI} from './library.js'
 import {editorStorage} from './storage.js'
@@ -667,6 +671,9 @@ async function refresh(change){
  }
  }
  enabled=data.enabled;latest=data.latest
+ $('ragMonitor').hidden=!game
+ $('ragMetrics').textContent=game?indexSummary(data):''
+ $('ragPrune').hidden=!!data.queued||data.cache_bytes==null
  $('ragStatus').textContent=game?data.stage+' · '+data.count+' / '+data.total+' 个场景'+(data.reused?' · 已复用 '+data.reused:''):''
  $('agent').textContent=(enabled?data.phase:'观察已暂停')+' · '+data.stage+' '+data.count+' / '+data.total
  $('progress').max=data.total||1;$('progress').value=data.count
@@ -927,6 +934,7 @@ async function loadGame(id){
  $('games').value=game
  ui.populate(games,game)
  $('rescan').hidden=!game
+ $('ragCleaned').textContent=''
  $('ragRebuild').hidden=!game
  $('relinkGame').hidden=!game
  $('backupResult').textContent=''
@@ -951,6 +959,11 @@ $('games').onchange=()=>run('切换游戏…',()=>loadGame($('games').value))
 for(const mode of ['folder','exe'])$(mode).onclick=()=>run('请在本机窗口选择游戏…',async()=>{
  const result=await call({action:'pick',mode})
  if(result.game){await loadGame(result.game);ui.show('detail')}
+})
+$('ragPrune').onclick=()=>run('清理未引用向量…',async()=>{
+ const result=await call({action:'rag-prune'})
+ $('ragCleaned').textContent='已清理 '+result.deleted+' 条向量'
+ await refresh()
 })
 $('ragRebuild').onclick=()=>run('提交重建任务…',async()=>{await call({action:'rag-rebuild'});await refresh()})
 $('rescan').onclick=()=>run('更新剧本…',async()=>{await call({action:'rescan'});await refresh()})

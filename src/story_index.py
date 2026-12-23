@@ -86,6 +86,8 @@ class StoryIndex:
         self.ready = False
         self.available = False
         self.build_lock = threading.Lock()
+        self.history_guard = threading.Lock()
+        self.repairing = self.history_dirty = False
 
     def connect(self):
         db = sqlite3.connect(self.path, timeout=10)
@@ -96,9 +98,52 @@ class StoryIndex:
             raise
         return db
 
-    def build(self, book, encoder=None, *, force=False):
+    def prune(self):
+        from . import incremental
+
+        if not self.available or not self.build_lock.acquire(blocking=False):
+            raise ValueError("请等待索引就绪后再清理")
+        try:
+            with closing(sqlite3.connect(self.path, timeout=10)) as db:
+                if db.execute("SELECT 1 FROM rag_jobs LIMIT 1").fetchone():
+                    raise ValueError("请等待索引任务完成后再清理")
+                return incremental.prune(db, self.state)
+        finally:
+            self.build_lock.release()
+
+    def queue_history(self):
+        if not self.ready or not self.history_path:
+            return
+        with self.history_guard:
+            self.history_dirty = True
+            if self.repairing:
+                return
+            self.repairing = True
+
+        def repair():
+            while True:
+                with self.history_guard:
+                    if not self.history_dirty:
+                        self.repairing = False
+                        return
+                    self.history_dirty = False
+                with self.build_lock:
+                    self.repair_history()
+
+        threading.Thread(target=repair, daemon=True, name="history-index").start()
+
+    def repair_history(self):
+        self.state["history_pending"] = True
+        try:
+            self.state["history_updated"] = reindex_history(
+                self.history_path, self.encoder
+            )
+            self.state["history_pending"] = False
+        except Exception:
+            logging.exception("History vectors deferred until next indexing pass")
+
+    def build(self, book, encoder=None, *, force=False, priority=None, dirty=None):
         with self.build_lock:
-            self.ready = self.available = False
             self.state = dict(stage="加载检索组件", count=0, total=len(book))
             from . import local_qwen
 
@@ -107,29 +152,24 @@ class StoryIndex:
                 if not local_qwen.MANAGED and path not in sys.path:
                     sys.path.insert(0, path)
             try:
-                self.encoder = encoder or shared_encoder()
+                active = encoder or shared_encoder()
                 db = self.connect()
             except Exception:
                 logging.warning("Vector runtime unavailable, building lexical index")
-                self.encoder = None
+                if self.ready:
+                    raise
+                active = None
                 db = sqlite3.connect(self.path, timeout=10)
             with closing(db):
                 rag_store.build(
-                    db, book, self.encoder, self.state, VERSION, BATCH, force
+                    db, book, active, self.state, VERSION, BATCH, force, priority, dirty
                 )
-            if self.history_path and self.encoder:
-                self.state["stage"] = "更新续写向量"
-                try:
-                    self.state["history_updated"] = reindex_history(
-                        self.history_path, self.encoder
-                    )
-                except Exception:
-                    logging.exception(
-                        "History vectors deferred until next indexing pass"
-                    )
-                    self.state["history_pending"] = True
+            self.encoder = active
             self.available = True
             self.ready = self.encoder is not None
+            if self.history_path and self.encoder:
+                self.state["stage"] = "更新续写向量"
+                self.repair_history()
             self.state.update(
                 stage="索引就绪" if self.ready else "关键词索引就绪",
                 schema=rag_store.SCHEMA,
@@ -212,8 +252,11 @@ def reindex_history(path, encoder):
             records = db.execute(
                 """SELECT id,item FROM payloads
                 WHERE id>? AND json_type(item,'$.turn.paragraphs')='array'
+                AND json_array_length(item,'$.turn.paragraphs') >
+                  (SELECT count(*) FROM vectors WHERE payload=payloads.id AND version=?
+                   AND length(vector)=? AND paragraph BETWEEN 1 AND json_array_length(payloads.item,'$.turn.paragraphs'))
                 ORDER BY id LIMIT 64""",
-                (cursor,),
+                (cursor, VERSION, 4 * DIMENSIONS),
             ).fetchall()
             if not records:
                 return updated

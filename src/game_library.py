@@ -12,6 +12,8 @@ import subprocess
 import sys
 import threading
 from .game_sources import scan
+from .incremental import OcrBuffer
+from .story_chunks import scene_boundary
 from .knowledge import Knowledge
 from .story_index import RUN, StoryIndex
 from .live_reader import Watcher, Matcher
@@ -96,6 +98,7 @@ class Game(Watcher):
         self.last_seen = None
         self.guard = threading.RLock()
         self.pending = threading.Event()
+        self.buffer = OcrBuffer()
         self.rebuild_requested = False
         self.scanning = False
         self.phase = "等待游戏启动" if self.exe else "目录模式"
@@ -205,7 +208,7 @@ class Game(Watcher):
                             )
                             else None
                         )
-                    self.index.ready = False
+                    self.buffer = OcrBuffer()
                     self.pending.set()
             except Exception:
                 logging.exception("Game scan")
@@ -227,31 +230,70 @@ class Game(Watcher):
             self.pending.set()
 
     def worker(self):
+        failures = 0
+        synced = None
         while not self.stopped:
             self.pending.wait()
             if self.stopped:
                 return
+            with self.guard:
+                delay = 0 if self.rebuild_requested else self.buffer.delay()
+                if delay:
+                    self.pending.clear()
+            if delay:
+                self.pending.wait(delay)
+                self.pending.set()
+                continue
             with BUILD:
                 with self.guard:
                     self.pending.clear()
                     if not self.sync_allowed or self.stopped:
                         continue
                     force, self.rebuild_requested = self.rebuild_requested, False
-                    snapshot = {k: list(rows) for k, rows in self.book.items()}
-                try:
-                    self.knowledge.sync(
-                        snapshot, self.latest["key"] if self.latest else None
+                    priority = self.buffer.scene or (
+                        self.latest["key"] if self.latest else None
                     )
+                    current = self.book
+                    dirty = (
+                        self.buffer.scenes
+                        if synced is current and self.buffer.count and not force
+                        else None
+                    )
+                    synced = None
+                    self.buffer = OcrBuffer()
+                    snapshot = {
+                        k: list(rows) if k in self.observed else rows
+                        for k, rows in current.items()
+                    }
+                knowledge_ok = False
+                try:
+                    self.knowledge.sync(snapshot, priority, changed=dirty)
+                    knowledge_ok = True
                 except Exception:
                     logging.exception("Knowledge sync")
                     self.knowledge.state = "资料同步失败"
                 try:
-                    self.index.build(snapshot, self.index.encoder, force=force)
+                    self.index.build(
+                        snapshot,
+                        self.index.encoder,
+                        force=force,
+                        priority=priority,
+                        dirty=dirty,
+                    )
+                    if knowledge_ok:
+                        synced = current
+                    failures = 0
                     self.error = ""
                 except Exception:
                     logging.exception("Game index")
                     self.error = "建库失败，请检查完整配置并重建剧情索引"
-            threading.Event().wait(1)
+                    failures += 1
+                    self.index.state.update(
+                        stage="等待重试" if failures <= 3 else "索引更新暂停"
+                    )
+            if 0 < failures <= 3:
+                self.pending.wait(2**failures)
+                self.pending.set()
 
     def start(self):
         self.update()
@@ -282,6 +324,7 @@ class Game(Watcher):
                 return
             if hit:
                 key, n = hit
+                self.buffer.deadline = 0
             else:
                 key = "OCR · " + session
                 rows = self.observed.setdefault(key, [])
@@ -293,6 +336,7 @@ class Game(Watcher):
                 rows.append(row)
                 self.book[key] = rows
                 n = len(rows)
+                self.buffer.add(key, scene_boundary(*row))
                 self.pending.set()
             self.latest = dict(
                 signature=self.signature(key, n),
@@ -355,7 +399,12 @@ class Game(Watcher):
 
     def status(self):
         with self.guard:
-            state = {**super().status(), **self.index.state, **self.report}
+            state = {
+                **super().status(),
+                **self.index.state,
+                **self.report,
+                "buffered": self.buffer.count,
+            }
             if self.scanning:
                 state["stage"] = "扫描中"
             elif self.error:
