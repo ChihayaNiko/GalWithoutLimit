@@ -90,16 +90,20 @@ class StoryChunks(TestCase):
         with self.assertRaises(ValueError):
             windows[0].materialize(book, [("s", 1, 1)])
 
-    def test_japanese_never_uses_zh_encoder_and_hard_limit(self):
+    def test_japanese_semantic_analysis_and_hard_limit(self):
         lines = [["乙", "コンビニへ行こう。"]] * 23 + [
             ["甲", "本当？"],
             ["乙", "はい。"],
         ]
 
-        def reject(_):
-            self.fail("Unexpected model call")
+        seen = []
 
-        blocks = segment({"s": lines}, [("s", 1, 25)], encoder=reject)
+        def encode(texts):
+            seen.extend(texts)
+            return [(1.0, 0.0)] * len(texts)
+
+        blocks = segment({"s": lines}, [("s", 1, 25)], encoder=encode)
+        self.assertIn("コンビニへ行こう。", seen)
         self.assertEqual(
             [(x.first, x.last) for x in blocks if x.level == 2], [(1, 23), (24, 25)]
         )
@@ -123,10 +127,10 @@ class StoryChunks(TestCase):
         self.assertEqual([(c.first, c.last) for c in chunks if c.level == 2], [(2, 21)])
 
     def test_real_tokenizer_budget(self):
-        from test.rag_support import HAS_BGE
+        from test.rag_support import HAS_E5
 
-        if not HAS_BGE:
-            self.skipTest("optional local BGE")
+        if not HAS_E5:
+            self.skipTest("optional local E5")
         from src.story_index import shared_encoder
 
         encoder = shared_encoder()

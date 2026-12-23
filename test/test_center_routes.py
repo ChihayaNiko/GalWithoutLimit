@@ -67,7 +67,7 @@ class Features(TestCase):
                     "cloud",
                     "vad",
                     "llm",
-                    "bge",
+                    "e5",
                     "sense",
                     "qwen",
                     "ecapa",

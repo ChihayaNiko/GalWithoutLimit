@@ -5,7 +5,7 @@ from unittest.mock import patch
 from src.game_library import Catalog, Game
 from src.game_sources import scan
 from src.reading import handle
-from test.rag_support import HAS_BGE
+from test.rag_support import HAS_E5
 
 
 class LibraryTests(unittest.TestCase):
@@ -41,8 +41,9 @@ class LibraryTests(unittest.TestCase):
         a = self.make("甲", "main.txt", "小林：第一本书")
         b = self.make("乙", "main.txt", "小林：第二本书")
         self.assertNotEqual(a.index.path, b.index.path)
-        with patch("src.game_library.catalog", self.catalog), patch(
-            "src.reading.library", return_value={}
+        with (
+            patch("src.game_library.catalog", self.catalog),
+            patch("src.reading.library", return_value={}),
         ):
             for g in (a, b):
                 data = handle(dict(game=g.id, key="main.txt", n=1))
@@ -61,7 +62,7 @@ class LibraryTests(unittest.TestCase):
         self.assertTrue(game.pending.is_set())
 
     @unittest.skipUnless(
-        HAS_BGE,
+        HAS_E5,
         "requires index setup",
     )
     def test_background_search(self):
@@ -76,8 +77,9 @@ class LibraryTests(unittest.TestCase):
                     (title + "：今天去" + title + "。\n") * 6, encoding="utf8"
                 )
                 games.append(self.catalog.register(path))
-            with patch("src.game_library.catalog", self.catalog), patch(
-                "src.reading.library", return_value={}
+            with (
+                patch("src.game_library.catalog", self.catalog),
+                patch("src.reading.library", return_value={}),
             ):
                 for g in games:
                     for _ in range(200):
@@ -95,5 +97,26 @@ class LibraryTests(unittest.TestCase):
                         )
                     )
                     self.assertIn(g.title, result["evidence"][0]["text"])
+                    handle(dict(action="rag-rebuild", game=g.id))
+                    for _ in range(200):
+                        if (
+                            not g.rebuild_requested
+                            and g.index.state["stage"] == "索引就绪"
+                        ):
+                            break
+                        time.sleep(0.05)
+                    self.assertFalse(g.rebuild_requested)
+                    self.assertEqual(g.index.state["reused"], 0)
+                    self.assertEqual(g.index.state["stage"], "索引就绪")
         finally:
             self.catalog.stop()
+
+    def test_scoped_rebuild(self):
+        g = self.make("晴空", "main.txt", "甲：一起走吧。")
+        with patch("src.game_library.catalog", self.catalog):
+            with self.assertRaises(ValueError):
+                handle(dict(game=g.id, action="rag-rebuild"))
+            g.sync_allowed = True
+            handle(dict(game=g.id, action="rag-rebuild"))
+            self.assertTrue(g.pending.is_set())
+            self.assertTrue(g.rebuild_requested)

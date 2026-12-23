@@ -83,7 +83,7 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <div class="row"><button id="storageBackup">创建本地备份</button><button id="relinkGame">重新关联安装位置</button></div>
 <small id="backupResult" style="overflow-wrap:anywhere" role="status"></small></details>
 <div class="tools"><button data-go="media">素材管理</button><button data-go="dev">开发者工具</button></div></div>
-<div data-panel="info" hidden><section><div class="row"><div id="report"></div><button id="rescan">重新扫描</button></div></section></div>
+<div data-panel="info" hidden><section><div class="row"><div id="report"></div><button id="rescan">重新扫描</button><button id="ragRebuild">重建剧情索引</button><small id="ragStatus" role="status"></small></div></section></div>
 <div data-panel="gwl" hidden><section id="gwlBox">
 <div class="row"><h2>随身剧情 · GWL</h2><button id="gwlOpen">打开 .gwl 文件</button></div>
 <div class="row"><button id="gwlKnowledge">导出游戏资料包</button><label><input type="checkbox" id="knowledgeMedia" checked> 包含本机素材映射</label></div>
@@ -667,6 +667,7 @@ async function refresh(change){
  }
  }
  enabled=data.enabled;latest=data.latest
+ $('ragStatus').textContent=game?data.stage+' · '+data.count+' / '+data.total+' 个场景'+(data.reused?' · 已复用 '+data.reused:''):''
  $('agent').textContent=(enabled?data.phase:'观察已暂停')+' · '+data.stage+' '+data.count+' / '+data.total
  $('progress').max=data.total||1;$('progress').value=data.count
  $('pause').textContent=enabled?'暂停观察':'恢复观察'
@@ -926,6 +927,7 @@ async function loadGame(id){
  $('games').value=game
  ui.populate(games,game)
  $('rescan').hidden=!game
+ $('ragRebuild').hidden=!game
  $('relinkGame').hidden=!game
  $('backupResult').textContent=''
  await disk.load('gal.routes.'+game)
@@ -950,6 +952,7 @@ for(const mode of ['folder','exe'])$(mode).onclick=()=>run('请在本机窗口�
  const result=await call({action:'pick',mode})
  if(result.game){await loadGame(result.game);ui.show('detail')}
 })
+$('ragRebuild').onclick=()=>run('提交重建任务…',async()=>{await call({action:'rag-rebuild'});await refresh()})
 $('rescan').onclick=()=>run('更新剧本…',async()=>{await call({action:'rescan'});await refresh()})
 let endCards=[],endCard=null
 const endCache=c=>'gal.end.v1.'+JSON.stringify([game,c.key,c.n,c.version])

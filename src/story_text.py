@@ -57,10 +57,11 @@ def _morphology(text):
         config = japanese()
         if config:
             dictionary, modes = config
-            if not hasattr(_thread, "tokenizer"):
-                _thread.tokenizer = dictionary.tokenizer()
+            thread = _thread
+            if not hasattr(thread, "tokenizer"):
+                thread.tokenizer = dictionary.tokenizer()
             for mode in modes:
-                for m in _thread.tokenizer.tokenize(text, mode):
+                for m in thread.tokenizer.tokenize(text, mode):
                     for form in (m.surface(), m.dictionary_form(), m.normalized_form()):
                         yield normalize(form)
     elif not text.isascii():
@@ -138,3 +139,18 @@ def in_scope(row, ranges):
         row["scene"] == scene and all(first <= n <= last for n in refs)
         for scene, first, last in ranges
     )
+
+
+def reset_tokenizers():
+    global _thread
+    _thread = threading.local()
+    chinese.cache_clear()
+    japanese.cache_clear()
+    _analyze.cache_clear()
+
+
+def check_tokenizers():
+    if not chinese() or not japanese():
+        raise RuntimeError("中日分词组件缺失，请重新运行完整配置")
+    if "图书馆" not in set(terms("走进图书馆")) or "買う" not in set(terms("本を買った")):
+        raise RuntimeError("中日分词自检失败")

@@ -27,7 +27,7 @@ class FullSetup(TestCase):
             set(setup.MODELS),
             {
                 "llm",
-                "bge",
+                "e5",
                 "siglip",
                 "vl",
                 "turbo",
@@ -65,7 +65,7 @@ class FullSetup(TestCase):
             )
             self.assertEqual(
                 {c.args[0] for c in check.call_args_list},
-                {"bge", "llm", "voice", "siglip", "vl", "turbo", "pix2pix"},
+                {"e5", "llm", "voice", "siglip", "vl", "turbo", "pix2pix"},
             )
             activate.assert_called_once()
             self.assertTrue(center.job["success"])
@@ -142,6 +142,7 @@ class FullSetup(TestCase):
         setup.python().touch()
         (setup.ENV / "deps").touch()
         with (
+            patch.object(setup, "has_lexical", return_value=True),
             patch.object(setup, "command") as command,
             patch.object(center.voice_setup, "download") as download,
         ):
@@ -150,3 +151,17 @@ class FullSetup(TestCase):
             command.assert_called_once_with(
                 [setup.python(), "-I", "-m", "pip", "check"], 120
             )
+
+    def test_upgrade_only_installs_dictionary_dependencies(self):
+        setup.python().parent.mkdir(parents=True)
+        setup.python().touch()
+        (setup.ENV / "deps").touch()
+        with (
+            patch.object(setup, "command") as run,
+            patch.object(center.voice_setup, "download") as download,
+        ):
+            self.assertTrue(setup.plan()["lexical_missing"])
+            setup.prepare()
+            download.assert_not_called()
+            self.assertIn("requirements-rag.txt", str(run.call_args_list))
+            self.assertNotIn("requirements-full.txt", str(run.call_args_list))

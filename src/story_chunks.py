@@ -5,7 +5,7 @@ import math
 import re
 from dataclasses import dataclass
 
-from .story_text import KANA, in_scope
+from .story_text import in_scope
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,7 +49,7 @@ SHORT = re.compile(
 )
 
 
-def _boundary(speaker, body):
+def scene_boundary(speaker, body):
     body = body.strip()
     return MARKER.match(body) or (
         speaker in ("", "旁白", "地の文", "ナレーション", "叙述")
@@ -59,7 +59,7 @@ def _boundary(speaker, body):
 
 def _semantic(lines, encoder):
     """Find valleys between local context windows, ignoring short reactions."""
-    if encoder is None or len(lines) < 16 or any(KANA.search(t) for _, t in lines):
+    if encoder is None or len(lines) < 16:
         return {}
     informative = [
         (i, t)
@@ -69,10 +69,11 @@ def _semantic(lines, encoder):
     if len(informative) < 6:
         return {}
     try:
+        encode = getattr(encoder, "queries", encoder)
         vectors = []
         for start in range(0, len(informative), 12):
             batch = informative[start : start + 12]
-            for (i, _), v in zip(batch, encoder([t for _, t in batch]), strict=True):
+            for (i, _), v in zip(batch, encode([t for _, t in batch]), strict=True):
                 if isinstance(v, bytes):
                     v = memoryview(v).cast("f")
                 vectors.append((i, v))
@@ -95,7 +96,12 @@ def _semantic(lines, encoder):
         return {
             i: s
             for i, s in scores.items()
-            if s < 0.65 and s == min(scores.get(j, 1) for j in range(i - 2, i + 3))
+            if s < 0.94
+            and s == min(scores.get(j, 1) for j in range(i - 2, i + 3))
+            and (
+                s < 0.86
+                or max(scores.get(j, s) for j in range(i - 3, i + 4)) - s >= 0.012
+            )
         }
     except Exception:
         logging.warning("Semantic segmentation unavailable, using dialogue boundaries")
@@ -168,7 +174,11 @@ def segment(book, ranges, rows=(), *, encoder=None, budget=320, size=len):
         prefix = f"{visit}:{scene}:"
         boundaries = (
             [first]
-            + [n for n in range(first + 1, last + 1) if _boundary(*book[scene][n - 1])]
+            + [
+                n
+                for n in range(first + 1, last + 1)
+                if scene_boundary(*book[scene][n - 1])
+            ]
             + [last + 1]
         )
         parents = {}

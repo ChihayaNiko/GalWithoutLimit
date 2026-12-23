@@ -75,7 +75,9 @@ class Game(Watcher):
         self.path = self.folder / "cursor.json"
         self.pause_file = self.folder / "paused"
         self.enabled = not self.pause_file.exists()
-        self.index = StoryIndex(self.folder / "vectors.sqlite3")
+        self.index = StoryIndex(
+            self.folder / "vectors.sqlite3", self.folder / "worldlines.sqlite3"
+        )
         self.knowledge = Knowledge(self.folder / "knowledge.sqlite3")
         self.book = {}
         self.report = {}
@@ -94,6 +96,7 @@ class Game(Watcher):
         self.last_seen = None
         self.guard = threading.RLock()
         self.pending = threading.Event()
+        self.rebuild_requested = False
         self.scanning = False
         self.phase = "等待游戏启动" if self.exe else "目录模式"
         self.error = ""
@@ -212,6 +215,17 @@ class Game(Watcher):
 
         threading.Thread(target=job, daemon=True).start()
 
+    def rebuild_index(self):
+        with self.guard:
+            if self.scanning or self.stopped or not self.sync_allowed or not self.book:
+                raise ValueError("请先完成游戏扫描并核对剧本目录。")
+            if self.rebuild_requested:
+                return
+            self.rebuild_requested = True
+            self.error = ""
+            self.index.state.update(stage="等待重建剧情索引")
+            self.pending.set()
+
     def worker(self):
         while not self.stopped:
             self.pending.wait()
@@ -222,6 +236,7 @@ class Game(Watcher):
                     self.pending.clear()
                     if not self.sync_allowed or self.stopped:
                         continue
+                    force, self.rebuild_requested = self.rebuild_requested, False
                     snapshot = {k: list(rows) for k, rows in self.book.items()}
                 try:
                     self.knowledge.sync(
@@ -231,11 +246,11 @@ class Game(Watcher):
                     logging.exception("Knowledge sync")
                     self.knowledge.state = "资料同步失败"
                 try:
-                    self.index.build(snapshot, self.index.encoder)
+                    self.index.build(snapshot, self.index.encoder, force=force)
                     self.error = ""
                 except Exception:
                     logging.exception("Game index")
-                    self.error = "建库失败，请运行 setup-reading.ps1 后重试"
+                    self.error = "建库失败，请检查完整配置并重建剧情索引"
             threading.Event().wait(1)
 
     def start(self):

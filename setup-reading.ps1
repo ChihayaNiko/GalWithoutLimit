@@ -20,11 +20,13 @@ function Get-VerifiedFile([string]$Url, [string]$File, [string]$Digest) {
     }
 }
 
-New-Item -ItemType Directory -Path runs/bge -Force | Out-Null
-Get-VerifiedFile "$ModelHost/Xenova/bge-small-zh-v1.5/resolve/main/onnx/model_quantized.onnx" "runs/bge/model_quantized.onnx" '15b717c382bcb518ba457b93ea6850ede7f4f1cd8937454aa06972366cd19bcc'
-Get-VerifiedFile "$ModelHost/Xenova/bge-small-zh-v1.5/resolve/main/tokenizer.json" "runs/bge/tokenizer.json" '48cea5d44424912a6fd1ea647bf4fe50b55ab8b1e5879c3275f80e339e8fae26'
+New-Item -ItemType Directory -Path runs/e5 -Force | Out-Null
+Get-VerifiedFile "$ModelHost/Xenova/multilingual-e5-small/resolve/main/onnx/model_int8.onnx" "runs/e5/model_int8.onnx" '4d24e2bc01a447951524466ef533e52944bf48509e6552810bcee1a2711cb02c'
+Get-VerifiedFile "$ModelHost/Xenova/multilingual-e5-small/resolve/main/tokenizer.json" "runs/e5/tokenizer.json" '0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39'
 & $Python -m pip install --only-binary=:all: --target runs/rag-runtime sqlite-vec==0.1.9 onnxruntime==1.32.0 tokenizers==0.21.4
 if ($LASTEXITCODE -ne 0) { throw 'Vector index installation failed' }
+& $Python -m pip install --prefer-binary --target runs/rag-runtime -r requirements-rag.txt
+if ($LASTEXITCODE -ne 0) { throw 'Chinese and Japanese tokenizer installation failed' }
 
 & $Python -c "import sys,pathlib; pathlib.Path('runs/python-path.txt').write_text(sys.executable,encoding='utf-8-sig')"
 if ($IndexOnly) { return }

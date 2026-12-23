@@ -31,6 +31,7 @@ export function modelCenter(call,onCloud){
     insufficient?'磁盘空间不足，还需腾出约 '+amount(setup.required-setup.free)+'。':
     setup.ready?'本地功能已就绪。校验时只补全缺失或损坏的文件。':
     '预计还需下载约 '+amount(setup.remaining)+' 模型，含运行环境及临时空间请预留约 '+amount(setup.required)+'。配置期间可离开此页，请保持本地服务运行。'
+   if(setup.supported&&setup.lexical_missing&&!insufficient)$('setupHint').append(' 将补齐中日分词和小型日语词典，约 63 MB。')
    $('modelState').textContent=models.find(m=>m.id==='cloud')?.state||''
    meter.hidden=!(full&&running)
    meter.max=job.steps||1
@@ -50,7 +51,7 @@ export function modelCenter(call,onCloud){
     name.textContent=m.label
     details.textContent=[m.state,m.bytes?amount(m.bytes):'',m.partial?'已下载 '+amount(m.partial):'',m.missing.length?'缺少 '+m.missing.join('、'):''].filter(Boolean).join(' · ')
     if(m.download)controls.append(control(m.bytes?'补全 / 校验':'下载权重','model-install',m.id,job.running))
-    if(['llm','bge','siglip','vl','turbo','pix2pix','zimage','edit'].includes(m.id))controls.append(control('加载自检','model-check',m.id,job.running))
+    if(['llm','e5','siglip','vl','turbo','pix2pix','zimage','edit'].includes(m.id))controls.append(control('加载自检','model-check',m.id,job.running))
     if(['llm','siglip','vl','turbo','pix2pix','zimage','edit'].includes(m.id)&&m.state==='已加载')controls.append(control('卸载','model-unload',m.id,job.running))
     row.append(name,details,controls)
     list.append(row)

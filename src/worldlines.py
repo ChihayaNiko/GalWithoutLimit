@@ -13,7 +13,7 @@ from .evolution import clean, recall, replay
 from .identity import Perspective
 from .profiles import compact
 from .ranking import EARLY, rank
-from .story_index import VERSION, cosine, load_vec, query_vector
+from .story_index import HISTORY_FLOOR, VERSION, cosine, load_vec, query_vector
 
 
 def dump(obj):
@@ -556,7 +556,7 @@ class World:
                 else:
                     left = 0
                     past.append((dict(text=p, turn=i), scores.get((i, j))))
-        past = rank(query, past[::-1], 32, [who], threshold=0.5)
+        past = rank(query, past[::-1], 32, [who], threshold=HISTORY_FLOOR)
         return dict(
             history="\n".join(reversed(recent)),
             memory={

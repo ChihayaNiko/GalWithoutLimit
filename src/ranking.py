@@ -7,17 +7,19 @@ from math import log1p
 from .story_text import KANA, normalize, terms
 
 
-def bm25(query, texts, lexicon=None):
+def bm25(query, texts, lexicon=None, cached=None):
     keys = set(terms(query))
     if lexicon:
         keys.update(lexicon.expand(query))
     frequencies = []
-    for text in texts:
+    for i, text in enumerate(texts):
         normalized = normalize(text)
         # Chinese search terms are literal substrings. Only Japanese forms need
         # morphological analysis of the candidate as well as the query.
         counts = Counter()
-        if KANA.search(normalized):
+        if cached and cached[i] is not None:
+            counts.update({k: n for k, n in cached[i].items() if k in keys})
+        elif KANA.search(normalized):
             counts.update(k for k in terms(normalized) if k in keys)
         # Preserve repeated exact matches and add game terms without modifying Jieba.
         for key in keys:
@@ -46,8 +48,11 @@ def rank(query, rows, limit, names=(), threshold=0, *, lexicon=None):
         return []
     query = query.strip().lower()
     texts = [r["text"].lower() for r, _ in rows]
-    lexical = list(bm25(query, texts, lexicon))
+    lexical = list(bm25(query, texts, lexicon, [r.get("_terms") for r, _ in rows]))
     dense = [d if d is not None and d >= threshold else 0 for _, d in rows]
+    # E5 cosine scores cluster tightly. Keep the original order for RRF,
+    # but use distance from the best match for the semantic bonus.
+    peak = max(dense)
     early = bool(EARLY.search(query))
     late = bool(LATE.search(query)) and not early
     names = {n.lower() for n in names if n and n.lower() in query and n != "旁白"}
@@ -66,7 +71,10 @@ def rank(query, rows, limit, names=(), threshold=0, *, lexicon=None):
         text = texts[i]
         matched = sum(n in text for n in names)
         time = i / max(1, len(rows) - 1)
-        score = fused[i] + 1.5 * dense[i] + lexical[i] / (2 + lexical[i])
+        similarity = dense[i]
+        if peak >= 0.7 and similarity > 0:
+            similarity = max(0.0, 1 - (peak - similarity) / 0.025)
+        score = fused[i] + 1.5 * similarity + lexical[i] / (2 + lexical[i])
         score += 2 * bool(query and query in text)
         score += 1.4 * matched / max(1, len(names))
         if relation and (matched or not names):

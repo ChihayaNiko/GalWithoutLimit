@@ -13,16 +13,16 @@ from .story_index import RUN
 
 ROOT = voice_setup.ROOT
 TEXT = {
-    "bge": [
+    "e5": [
         (
-            "Xenova/bge-small-zh-v1.5/resolve/main/onnx/model_quantized.onnx",
-            "bge/model_quantized.onnx",
-            "15b717c382bcb518ba457b93ea6850ede7f4f1cd8937454aa06972366cd19bcc",
+            "Xenova/multilingual-e5-small/resolve/main/onnx/model_int8.onnx",
+            "e5/model_int8.onnx",
+            "4d24e2bc01a447951524466ef533e52944bf48509e6552810bcee1a2711cb02c",
         ),
         (
-            "Xenova/bge-small-zh-v1.5/resolve/main/tokenizer.json",
-            "bge/tokenizer.json",
-            "48cea5d44424912a6fd1ea647bf4fe50b55ab8b1e5879c3275f80e339e8fae26",
+            "Xenova/multilingual-e5-small/resolve/main/tokenizer.json",
+            "e5/tokenizer.json",
+            "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39",
         ),
     ],
     "llm": [
@@ -86,7 +86,7 @@ NAMES = {
     "vl": "Qwen3-VL 2B · 图片理解",
     "cloud": "DeepSeek · 剧情生成",
     "llm": "Qwen3.5 9B · 资料分析",
-    "bge": "BGE Small zh · 检索",
+    "e5": "Multilingual E5 Small INT8 · 中日分词与剧情检索",
     "vad": "Silero VAD · 人声检测",
     "sense": "SenseVoice INT8 · 转写",
     "ecapa": "ECAPA · 声纹",
@@ -107,7 +107,14 @@ DEPS = {
     "siglip": ["torch", "torchvision", "transformers", "sentencepiece"],
     "vl": ["torch", "torchvision", "transformers"],
     "llm": ["llama_cpp"],
-    "bge": ["onnxruntime", "sqlite_vec", "tokenizers"],
+    "e5": [
+        "onnxruntime",
+        "sqlite_vec",
+        "tokenizers",
+        "jieba",
+        "sudachipy",
+        "sudachidict_small",
+    ],
     "vad": ["silero_vad", "onnxruntime", "torch"],
     "sense": ["sherpa_onnx"],
     "ecapa": ["speechbrain", "torchaudio"],
@@ -163,7 +170,7 @@ def inventory(api_key):
         if name == "sense":
             partial = size(ROOT / "sense.tar.bz2.part")
         loaded = (
-            {"llm": local_qwen.model, "bge": story_index.shared_encoder}.get(
+            {"llm": local_qwen.model, "e5": story_index.shared_encoder}.get(
                 name, voice.engine
             )
             .cache_info()
@@ -220,25 +227,52 @@ def work(action, name):
     if action == "model-install":
         if name in TEXT:
             for url, rel, sha in TEXT[name]:
-                voice_setup.download(
-                    "https://huggingface.co/" + url, RUN / rel, sha, progress
-                )
+                if name == "e5":
+                    try:
+                        voice_setup.transfer(
+                            "https://huggingface.co/" + url, RUN / rel, sha, progress
+                        )
+                    except (OSError, voice_setup.HTTPException, ValueError):
+                        mirror = "https://modelscope.cn/models/" + url.replace(
+                            "/resolve/main/", "/resolve/master/"
+                        )
+                        voice_setup.download(mirror, RUN / rel, sha, progress)
+                else:
+                    voice_setup.download(
+                        "https://huggingface.co/" + url, RUN / rel, sha, progress
+                    )
         else:
             voice_setup.install(name, progress)
         return "权重已校验，请检查依赖并加载自检"
-    if name == "bge":
-        from .story_index import shared_encoder, load_vec
-        import sqlite3
-        from contextlib import closing
+    if name == "e5":
+        from tempfile import TemporaryDirectory
+        from .story_index import StoryIndex, search_path
+        from .story_text import check_tokenizers
 
         for directory in () if local_qwen.MANAGED else ("rag-runtime", "rag-tokenizer"):
             path = str(RUN / directory)
             if path not in sys.path:
                 sys.path.insert(0, path)
-        with closing(sqlite3.connect(":memory:")) as db:
-            load_vec(db)
-        shared_encoder()(["检索测试"])
-        return "向量检索自检通过"
+        check_tokenizers()
+        with TemporaryDirectory() as folder:
+            idx = StoryIndex(Path(folder) / "check.sqlite3")
+            book = {
+                "检索测试": [["甲", "図書室で本を買った。"], ["旁白", "翌日、未读"]],
+                "干扰项": [["乙", "病院で看護師さんがけがの手当てをした。"]],
+            }
+            idx.build(book)
+            hits = search_path(
+                idx, book, [("检索测试", 1, 1), ("干扰项", 1, 1)], [], "去哪里看书？"
+            )
+            if (
+                not idx.ready
+                or not idx.search("检索测试", 2, "図書室")
+                or not hits
+                or hits[0]["scene"] != "检索测试"
+                or "未读" in str(hits)
+            ):
+                raise RuntimeError("多粒度检索自检失败")
+        return "E5 中日跨语言检索、多粒度索引和分词自检通过"
     lock, loader = (
         (local_qwen.LOCK, local_qwen.model)
         if name == "llm"
@@ -300,8 +334,8 @@ def handle(data, api_key):
             )
     allowed = {
         "model-setup": (None,),
-        "model-install": ("bge", "llm", "sense", "qwen", "ecapa", *visual_models.REPOS),
-        "model-check": ("llm", "voice", "bge", *visual_models.REPOS),
+        "model-install": ("e5", "llm", "sense", "qwen", "ecapa", *visual_models.REPOS),
+        "model-check": ("llm", "voice", "e5", *visual_models.REPOS),
         "model-unload": ("voice", "llm", *visual_models.REPOS),
     }
     if name not in allowed.get(action, ()):

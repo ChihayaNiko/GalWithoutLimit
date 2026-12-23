@@ -130,3 +130,33 @@ class Retrieval(TestCase):
         hit = self.f.calls[0][1]["context"]["related"][0]
         self.assertIn("船票", hit["text"])
         self.assertLessEqual(len(hit["text"]), 360)
+
+    def test_dialogue_windows_reach_both_modes_without_other_routes(self):
+        f = self.f
+        f.book["雨天"] = [["甲", "前文"]] * 5 + [
+            ["乙", "放学去哪里？"],
+            ["甲", "旧校舍天台。"],
+            ["乙", "说好了。"],
+            ["旁白", "三天后，车站。"],
+            ["丙", "未来秘密"],
+        ]
+        self.index.build(f.book, encode)
+        card = f.call("ending-info", key="雨天", n=9)
+        for ref in [
+            f.call("play-start", key="雨天", n=9),
+            f.call(
+                "ending-start", key="雨天", n=9, title="雨", version=card["version"]
+            ),
+        ]:
+            f.calls.clear()
+            result = f.call(
+                "play-turn", **ref, actors=["甲", "乙"], wish="天台", send=True
+            )
+            related = f.calls[0][1]["context"]["related"]
+            passage = next(r for r in related if "天台" in r["text"])
+            self.assertIn("放学去哪里", passage["text"])
+            self.assertIn("说好了", passage["text"])
+            self.assertNotIn("车站", passage["text"])
+            self.assertNotIn("秘密", str(f.calls))
+            self.assertEqual(sum("天台" in r["text"] for r in related), 1)
+            self.assertIn(result["turn"]["trace"][0]["retrieval"]["levels"][0], (1, 2))

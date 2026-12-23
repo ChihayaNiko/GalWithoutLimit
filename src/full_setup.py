@@ -13,7 +13,7 @@ from . import model_center as center
 ROOT = Path(__file__).resolve().parents[1]
 ENV = ROOT / "runs" / ("full-v1-" + sys.implementation.cache_tag)
 MODELS = {
-    "bge": 105_000_000,
+    "e5": 135_137_323,
     "llm": 6577841376,
     "siglip": 1_540_000_000,
     "vl": 4_270_000_000,
@@ -22,7 +22,7 @@ MODELS = {
     "ecapa": 90_000_000,
     "qwen": 2_200_000_000,
 }
-CHECKS = ("bge", "llm", "siglip", "vl", "turbo", "pix2pix", "voice")
+CHECKS = ("e5", "llm", "siglip", "vl", "turbo", "pix2pix", "voice")
 WHEELS = {
     ("Darwin", "arm64"): (
         "-metal",
@@ -95,6 +95,17 @@ def activate():
     return True
 
 
+def has_lexical():
+    return all(
+        (packages() / path).is_file()
+        for path in (
+            "jieba/dict.txt",
+            "sudachipy/__init__.py",
+            "sudachidict_small/resources/system.dic",
+        )
+    )
+
+
 def plan():
     remaining = 0
     for key, total in MODELS.items():
@@ -110,17 +121,23 @@ def plan():
             have += sum(center.size(p.with_suffix(p.suffix + ".part")) for p in paths)
         remaining += max(0, total - have)
     installed = python().is_file() and (ENV / "deps").is_file()
+    lexical_missing = not has_lexical()
     extra = 0 if installed else (14 if sys.platform.startswith("linux") else 7) * 10**9
     return dict(
         total=sum(MODELS.values()),
         remaining=remaining,
-        required=remaining + extra + 2_000_000_000,
+        required=remaining
+        + extra
+        + 2_000_000_000
+        + (190_000_000 if lexical_missing else 0),
         free=shutil.disk_usage(ROOT).free,
+        lexical_missing=lexical_missing,
         ready=installed
+        and not lexical_missing
         and (ENV / "ready").is_file()
         and all(center.size(p) for k in MODELS for p in center.files(k)),
         supported=bool(wheel()) and sys.version_info[:2] in ((3, 11), (3, 12)),
-        deps=not installed,
+        deps=not installed or lexical_missing,
     )
 
 
@@ -155,6 +172,22 @@ def prepare():
     if not python().is_file():
         command([sys.executable, "-I", "-m", "venv", ENV], 180)
     if (ENV / "deps").is_file():
+        if not has_lexical():
+            command(
+                [
+                    python(),
+                    "-I",
+                    "-m",
+                    "pip",
+                    "--isolated",
+                    "install",
+                    "--disable-pip-version-check",
+                    "--force-reinstall",
+                    "-r",
+                    ROOT / "requirements-rag.txt",
+                ],
+                900,
+            )
         try:
             command([python(), "-I", "-m", "pip", "check"], 120)
             return
@@ -242,6 +275,9 @@ def run():
     if not activate():
         (ENV / "ready").unlink(missing_ok=True)
         raise SetupError("运行环境没有正确启用，请继续配置。")
+    from .story_text import reset_tokenizers
+
+    reset_tokenizers()
     # Retry indexing games which were opened before the models were available.
     from .game_library import catalog
 
@@ -249,9 +285,14 @@ def run():
         games = list(catalog.games.values())
     for game in games:
         if not game.stopped and game.sync_allowed:
-            if not game.index.ready:
-                game.pending.set()
+            game.pending.set()
             game.knowledge.wake.set()
+    from .story_index import index
+
+    if index.available or (ROOT / "runs/senren.json").is_file():
+        from .reading import library
+
+        index.start(library)
     return "本地功能已配置并通过自检。"
 
 

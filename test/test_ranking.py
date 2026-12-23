@@ -2,7 +2,7 @@ from unittest import TestCase, skipUnless
 
 from src.eval_rag import evaluate
 from src.ranking import bm25, rank
-from test.rag_support import HAS_BGE
+from test.rag_support import HAS_E5
 
 
 class RetrievalQuality(TestCase):
@@ -13,8 +13,8 @@ class RetrievalQuality(TestCase):
         self.assertGreaterEqual(result["mrr6"], 0.85)
 
     @skipUnless(
-        HAS_BGE,
-        "requires local BGE and sqlite-vec",
+        HAS_E5,
+        "requires local E5 and sqlite-vec",
     )
     def test_real_embeddings(self):
         result = evaluate(True)
@@ -38,3 +38,31 @@ class RetrievalQuality(TestCase):
     def test_semantic_floor_for_old_turns(self):
         rows = [(dict(text="塔顶"), 0.49), (dict(text="灯光"), 0.8)]
         self.assertEqual(rank("航标", rows, 3, threshold=0.5), [dict(text="灯光")])
+
+    def test_japanese_lexical(self):
+        from src.eval_rag import evaluate_japanese
+
+        result = evaluate_japanese()
+        self.assertGreaterEqual(result["n"], 8)
+        self.assertEqual(result["leaks"], 0)
+        self.assertGreaterEqual(result["recall3"], 0.9)
+        self.assertGreaterEqual(result["mrr6"], 0.85)
+
+    @skipUnless(HAS_E5, "requires E5")
+    def test_japanese_hybrid(self):
+        from src.eval_rag import evaluate_japanese
+
+        result = evaluate_japanese(True)
+        self.assertEqual(result["leaks"], 0)
+        self.assertGreaterEqual(result["recall3"], 0.9)
+        self.assertGreaterEqual(result["mrr6"], 0.85)
+
+    @skipUnless(HAS_E5, "requires E5")
+    def test_language_pairs(self):
+        from src.eval_rag import evaluate_languages
+
+        for direction, metrics in evaluate_languages().items():
+            with self.subTest(direction=direction):
+                self.assertEqual(metrics["leaks"], 0)
+                self.assertGreaterEqual(metrics["top3"], 14)
+                self.assertGreaterEqual(metrics["top1"], 13)

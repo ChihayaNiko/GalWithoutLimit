@@ -27,7 +27,7 @@ class MemoryTest(TestCase):
 
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "rag.db"
-            book = {"a": [["人", str(i)] for i in range(12)], "b": [["人", "其他路线"]]}
+            book = {"a": [["人", str(i)] for i in range(36)], "b": [["人", "其他路线"]]}
             db = StoryIndex(path)
             db.build(book, encode)
             self.assertEqual(len(encoded), 3)
@@ -35,7 +35,7 @@ class MemoryTest(TestCase):
             db.build(book, encode)
             self.assertEqual(len(encoded), 3)
             self.assertEqual(db.search("a", 5, "问"), [])
-            self.assertEqual([r["last"] for r in db.search("a", 11, "问")], [6])
+            self.assertEqual([r["last"] for r in db.search("a", 35, "问")], [24])
             encoded.clear()
             del book["b"]
             book["a"][0][1] = "新文本"

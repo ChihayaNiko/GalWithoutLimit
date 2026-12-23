@@ -112,6 +112,11 @@ def handle(data, api_key=""):
     if not isinstance(game_id, str) or (game_id and game_id not in catalog.games):
         raise ValueError("请重新选择游戏")
     game = catalog.games.get(game_id)
+    if action == "rag-rebuild":
+        if not game:
+            raise ValueError("请先选择已登记的游戏")
+        game.rebuild_index()
+        return dict(queued=True)
     if action in ("route-draft", "position-confirm", "ocr-options"):
         if not game:
             raise ValueError("请先选择已登记的游戏")
@@ -252,7 +257,7 @@ def handle(data, api_key=""):
     if (
         not isinstance(key, str)
         or key not in book
-        or type(n) != int
+        or type(n) is not int
         or not 1 <= n <= len(book[key])
     ):
         raise ValueError("场景或行号无效。")
