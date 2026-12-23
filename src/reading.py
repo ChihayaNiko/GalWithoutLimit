@@ -194,6 +194,7 @@ def handle(data, api_key=""):
         "play-media",
         "play-asset",
         "play-voice",
+        "play-image",
         "play-close",
         "gwl-export",
         "gwl-preview",

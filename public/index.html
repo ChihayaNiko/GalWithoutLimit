@@ -112,7 +112,7 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 
 <dialog id="theatre" aria-labelledby="stageTitle">
 <div id="stage">
-<img id="stageBg" alt="" hidden><div id="ensemble"></div>
+<img id="stageBg" alt="" hidden><div id="ensemble"></div><div id="sky" aria-hidden="true"></div>
 <div class="row"><b id="stageTitle"></b><div class="stageTools"><button id="logToggle">历史</button><button id="hideGlass">隐藏对白</button><button id="fullscreen">全屏</button><button id="stageExit">退出</button></div></div>
 <div class="glass"><div class="row"><b id="stageName"></b><small id="stageCount"></small></div>
 <p id="stageText" aria-live="polite"></p>
@@ -128,11 +128,18 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <details id="gwlExport" hidden><summary>导出 .gwl · GZIP 压缩 · 不含素材</summary>
 <label>剧情标题 <input type="text" id="gwlTitle" maxlength="80" placeholder="给这段剧情起个名字"></label>
 <p><label>分享简介（选填）<input type="text" id="gwlSummary" maxlength="500"></label></p>
-<div class="row"><label><input type="checkbox" id="saveMedia" checked> 私人存档携带自动匹配指纹和音效提示</label><button type="button" id="gwlSave">私人存档 · 换设备续玩</button><button type="button" id="gwlStory">分享剧情 · 只读</button></div>
+<div class="row"><label><input type="checkbox" id="saveMedia" checked> 私人存档携带自动匹配指纹、视觉和音效提示</label><button type="button" id="gwlSave">私人存档 · 换设备续玩</button><button type="button" id="gwlStory">分享剧情 · 只读</button></div>
 <small>私人版为明文，含个人输入、记忆和已读路线，请勿公开。分享版包含场景名、角色名与全部已生成对白，请检查隐私与授权。</small>
 </details>
 <details><summary>本地演出素材 · 可选</summary>
 <label><input type="checkbox" checked id="autoMedia"> 自动匹配本地素材</label>
+<label><input type="checkbox" id="visualFx" checked> 光影与天气</label>
+<div id="artTools" hidden>
+<label>绘图模型 <select id="artProfile"><option value="light">轻量 · SD-Turbo + InstructPix2Pix</option><option value="original">选装 · Z-Image + Qwen-Image-Edit</option></select></label>
+<div class="row"><button type="button" id="art-generate">生成背景</button><button type="button" id="art-background">调整背景</button><button type="button" id="art-sprite">调整表情</button><button type="button" id="artRestore">恢复原画</button></div>
+<label><input id="autoArt" type="checkbox"> 本次游玩缺少背景时自动生成</label>
+<small>需在模型中心安装本地绘图模型。编辑仅使用已读范围内的匹配图，请确认已获授权。手选文件优先。</small>
+<small id="artStatus" role="status"></small></div>
 <label>本地角色配音 <select id="voiceLanguage"><option value="">关闭</option><option value="zh">中文</option><option value="ja">日语</option></select></label>
 <small>仅用于获授权的角色录音。按当前台词合成，不翻译文本。原句优先播放原声。</small>
 <small id="voiceStatus" role="status"></small><audio id="stageVoice" controls hidden></audio><br>

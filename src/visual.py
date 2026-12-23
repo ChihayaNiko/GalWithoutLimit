@@ -240,16 +240,18 @@ def build(game, mode, progress=None):
     return stats
 
 
-def enrich(game, view):
+def enrich(game, view, *, labels_only=False):
     path = game.folder / "visual.sqlite3"
     if not path.is_file() or view.status != "ready":
         return
     view.visual_path = path
     with closing(readonly(path)) as db:
-        for ident, item in view.items.items():
+        for key, item in view.items.items():
+            # Portable labels can differ between script lines sharing one file.
+            ident = item["id"] if labels_only else key
             if item["kind"] not in ("background", "sprite"):
                 continue
-            h = view.hashes[ident]
+            h = view.hashes[key]
             record = db.execute(
                 """SELECT a.labels,b.labels,l.role,l.group_id,i.descriptor,p.character,i.box
               FROM images i LEFT JOIN analysis a ON i.hash=a.hash AND a.version=?
@@ -283,9 +285,14 @@ def enrich(game, view):
             item["visual_type"] = data.get("type", role or item["kind"])
             if role == "face":
                 item["transparent"] = json.loads(box)["transparent"]
+            if role == "complete":
+                item.pop("layer", None)
+                item.pop("group", None)
             if role and role != "complete":
                 item["layer"] = role
                 item["group"] = group
+            if labels_only:
+                continue
             vectors = {
                 r: array("f", v)
                 for r, v in db.execute(

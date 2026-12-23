@@ -7,19 +7,42 @@ from functools import lru_cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1] / "runs" / "visual-models"
-REPOS = {"siglip": "google/siglip2-base-patch16-224", "vl": "Qwen/Qwen3-VL-2B-Instruct"}
+LIGHT = {"turbo": 2581650789, "pix2pix": 2742241648}
+RENDER = {**LIGHT, "zimage": 32848305533, "edit": 57720454698}
+REPOS = {
+    "turbo": "stabilityai/sd-turbo",
+    "pix2pix": "AI-ModelScope/instruct-pix2pix",
+    "zimage": "Tongyi-MAI/Z-Image-Turbo",
+    "edit": "Qwen/Qwen-Image-Edit-2509",
+    "siglip": "google/siglip2-base-patch16-224",
+    "vl": "Qwen/Qwen3-VL-2B-Instruct",
+}
 FILES = json.loads(Path(__file__).with_name("visual_weights.json").read_text())
 VERSIONS = {
     k: hashlib.sha256(json.dumps(v, sort_keys=True).encode()).hexdigest()
     for k, v in FILES.items()
 }
 LOCK = threading.RLock()
+RENDER_LOCK = threading.RLock()
 _loaded = {}
 
 
 def install(name, progress):
     from .voice_setup import download
 
+    if name in RENDER:
+        import shutil
+
+        folder = ROOT / name
+        folder.mkdir(parents=True, exist_ok=True)
+        existing = sum(
+            p.stat().st_size
+            for f in FILES[name]
+            for p in [folder / f, folder / (f + ".part")]
+            if p.is_file()
+        )
+        if shutil.disk_usage(folder).free < RENDER[name] - existing + 2_000_000_000:
+            raise ValueError("磁盘可用空间不足，请预留至少 2 GB 余量")
     for file, sha in FILES[name].items():
         download(
             f"https://modelscope.cn/models/{REPOS[name]}/resolve/master/{file}",
@@ -34,19 +57,66 @@ def loaded(name):
 
 
 def unload(name):
-    with LOCK:
+    with RENDER_LOCK if name in RENDER else LOCK:
         _loaded.pop(name, None)
         if name == "siglip":
             encode_text.cache_clear()
 
 
 def load(name):
-    with LOCK:
+    with RENDER_LOCK if name in RENDER else LOCK:
         if name not in _loaded:
             path = ROOT / name
             if not all((path / p).is_file() for p in FILES[name]):
                 raise ValueError("请在模型管理中心下载 " + REPOS[name])
             import torch
+
+            if name in RENDER:
+                import diffusers
+
+                cls = getattr(
+                    diffusers,
+                    {
+                        "turbo": "StableDiffusionPipeline",
+                        "pix2pix": "StableDiffusionInstructPix2PixPipeline",
+                        "zimage": "ZImagePipeline",
+                        "edit": "QwenImageEditPlusPipeline",
+                    }[name],
+                )
+                cuda = torch.cuda.is_available()
+                options = {}
+                if name in LIGHT:
+                    options["variant"] = "fp16"
+                    mps = not cuda and torch.backends.mps.is_available()
+                    # The MPS UNet can produce NaNs in half precision. Keep FP16 on disk.
+                    dtype = torch.float16 if cuda else torch.float32
+                else:
+                    dtype = (
+                        torch.float16
+                        if cuda and not torch.cuda.is_bf16_supported()
+                        else torch.bfloat16
+                    )
+                # Keep only one diffusion pipeline resident on small machines.
+                for other in RENDER:
+                    if other in _loaded:
+                        unload(other)
+                        import gc
+
+                        gc.collect()
+                pipe = cls.from_pretrained(
+                    str(path),
+                    torch_dtype=dtype,
+                    local_files_only=True,
+                    use_safetensors=True,
+                    **options,
+                )
+                if cuda:
+                    pipe.enable_model_cpu_offload()
+                elif name in LIGHT and mps:
+                    pipe.to("mps")
+                    pipe.enable_attention_slicing()
+                _loaded[name] = pipe
+                return pipe
             from transformers import (
                 AutoModel,
                 AutoProcessor,

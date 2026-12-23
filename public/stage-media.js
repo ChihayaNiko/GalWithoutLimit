@@ -41,8 +41,10 @@ export function localStage(call, render, status) {
    status.textContent='正在匹配本地素材…'
    call({...request,action:'play-media'}).then(plan=>{
     if(token!==generation)return
+    active.resolved=plan.status
     if(plan.status!=='ready'){
      status.textContent=plan.status==='rescan'?'游戏文件已变更，请重新扫描素材。':'尚无索引，可在素材管理中扫描游戏。'
+     render()
      return
     }
     active.plan=plan
@@ -72,7 +74,7 @@ export function localStage(call, render, status) {
    effect.play().catch(()=>{})
   }
  }
- return {update,reset,sprite,sound,background:()=>clip(active?.plan?.background),music:()=>clip(active?.plan?.bgm)}
+ return {update,reset,sprite,sound,missing:()=>active?.resolved==="unindexed"||(active?.plan&&!active.plan.background),background:()=>clip(active?.plan?.background),music:()=>clip(active?.plan?.bgm)}
 }
 
 // Dialogue has its own channel. A slow synthesis may finish after a page turn.

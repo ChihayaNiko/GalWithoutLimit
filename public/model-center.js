@@ -1,5 +1,5 @@
 const $=id=>document.getElementById(id)
-const amount=n=>n>=1073741824?(n/1073741824).toFixed(2)+' GB':(n/1048576).toFixed(1)+' MB'
+const amount=n=>n>=1000000000?(n/1000000000).toFixed(2)+' GB':(n/1000000).toFixed(1)+' MB'
 
 export function modelCenter(call){
  let timer,serial=0
@@ -9,7 +9,7 @@ export function modelCenter(call){
   button.textContent=label
   button.disabled=locked
   button.onclick=()=>{
-   if(action==='model-install'&&!confirm('将联网下载或校验所选模型权重。千问资料模型约 6.6 GB，配音模型约 2.5 GB，SigLIP 约 1.54 GB，Qwen3-VL 约 4.27 GB。继续吗？'))return
+   if(action==='model-install'&&!confirm('将联网下载或校验所选模型权重。'+(button.closest('.modelRow')?.querySelector('b')?.textContent||'')+'。继续吗？'))return
    update(action,model)
   }
   return button
@@ -34,8 +34,8 @@ export function modelCenter(call){
     name.textContent=m.label
     details.textContent=[m.state,m.bytes?amount(m.bytes):'',m.partial?'已下载 '+amount(m.partial):'',m.missing.length?'缺少 '+m.missing.join('、'):''].filter(Boolean).join(' · ')
     if(m.download)controls.append(control(m.bytes?'补全 / 校验':'下载权重','model-install',m.id,job.running))
-    if(['llm','bge','siglip','vl'].includes(m.id))controls.append(control('加载自检','model-check',m.id,job.running))
-    if(['llm','siglip','vl'].includes(m.id)&&m.state==='已加载')controls.append(control('卸载','model-unload',m.id,job.running))
+    if(['llm','bge','siglip','vl','turbo','pix2pix','zimage','edit'].includes(m.id))controls.append(control('加载自检','model-check',m.id,job.running))
+    if(['llm','siglip','vl','turbo','pix2pix','zimage','edit'].includes(m.id)&&m.state==='已加载')controls.append(control('卸载','model-unload',m.id,job.running))
     row.append(name,details,controls)
     list.append(row)
    }

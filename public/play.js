@@ -1,3 +1,4 @@
+import {stageArt,effects} from './stage-art.js'
 import {localStage,localVoice} from './stage-media.js'
 // The server owns the path, actor permissions and all committed scene data.
 export function theatre(call,afterClose){
@@ -5,6 +6,7 @@ export function theatre(call,afterClose){
  const dialog=$('theatre'), form=$('stageForm'), music=$('stageMusic')
  const urls=new Map()
  let turnNumber=0
+ const art=stageArt(call,renderMedia,$)
  const local=localStage(call,renderMedia,$('mediaStatus'))
  const voice=localVoice(call,$('stageVoice'),$('voiceStatus'))
  $('voiceLanguage').onchange=renderMedia
@@ -36,6 +38,7 @@ export function theatre(call,afterClose){
   })
  }
  function release(){
+  art.reset()
   voice.reset()
   local.reset()
   music.pause();music.removeAttribute('src')
@@ -52,14 +55,14 @@ export function theatre(call,afterClose){
   const p=turn.presentation
   if(!p||!turn.lines)return
   turnNumber++
-  for(const [i,line] of turn.lines.entries())frames.push({...line,...p.cues[i],scene:p.scene,mood:p.mood,turn:turnNumber,cast:turn.actors})
+  for(const [i,line] of turn.lines.entries())frames.push({...line,...p.cues[i],line:i+1,time:p.time,weather:p.weather,lighting:p.lighting,scene:p.scene,mood:p.mood,turn:turnNumber,cast:turn.actors})
   scene=turn
  }
  const ensemble=$('ensemble'),stage=$('stage'),log=$('backlog')
  const glass=stage.querySelector('.glass')
  function characters(frame){
   const names=Array.from(new Set([...(frame?.cast||roster||[]),frame?.speaker])).filter(n=>n&&n!=='旁白')
-  const sprite=name=>(name===frame?.speaker&&urls.get(name+'-'+frame.expression))||urls.get(name)||local.sprite(name,frame)
+  const sprite=name=>(name===frame?.speaker&&urls.get(name+'-'+frame.expression))||urls.get(name)||(name===frame?.speaker&&art.get('sprite'))||local.sprite(name,frame)
   const visible=names.filter(sprite)
   if(visible.length>3&&visible.indexOf(frame?.speaker)>=3)visible[2]=frame.speaker
   const actors=visible.slice(0,3)
@@ -127,7 +130,9 @@ export function theatre(call,afterClose){
   const request=!readonly&&ref&&f&&$('autoMedia').checked?{...ref,back:turnNumber-f.turn}:null
   voice.update(f,!readonly&&ref&&f?{...ref,back:turnNumber-f.turn}:null,$('voiceLanguage').value)
   local.update(f,request)
-  asset($('stageBg'),urls.get(f?.scene)||local.background())
+  Object.assign(stage.dataset,effects(f,$('visualFx').checked))
+  art.update(f,request,!urls.has(f?.scene)&&local.missing())
+  asset($('stageBg'),urls.get(f?.scene)||art.get('background')||local.background())
   characters(f)
   local.sound(f,f?.effect&&urls.get('se-'+f.effect))
   const track=urls.get('bgm-'+f?.mood)||local.music()
@@ -248,6 +253,7 @@ export function theatre(call,afterClose){
   $('gwlTitle').value=opts.title||''
   $('gwlSummary').value=''
   ref=opts.ref;mode=opts.mode;roster=opts.actors;brief=opts.brief||''
+  art.reset()
   voice.reset()
   local.reset();turnNumber=0;scene=null;frames=[];at=0
   for(const turn of opts.turns||[])add(turn)

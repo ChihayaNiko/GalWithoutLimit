@@ -2,6 +2,7 @@
 
 import json
 import re
+import sqlite3
 from contextlib import closing
 
 from .gwl import check, shape
@@ -16,6 +17,11 @@ FIELDS = {
     "bgm": {"mood", "tags"},
     "se": {"effect", "tags"},
 }
+
+
+EXTRA = {"background": {"lighting"}, "sprite": {"hair", "eyes", "layer", "group"}}
+SCENE = {"weather", "time", "lighting", "season"}
+CUE = {"pose", "outfit"}
 
 
 def safe_label(value):
@@ -33,6 +39,8 @@ def collect(game, book, knowledge_db):
     if game is None or not (game.folder / "assets.sqlite3").is_file():
         return []
     records = {}
+    items = {}
+    hashes = {}
     valid = {}
 
     def fresh(source, version):
@@ -64,11 +72,11 @@ def collect(game, book, knowledge_db):
         }
         previous = None
         imported = {}
-        rows = db.execute("""SELECT l.scene,l.line,a.kind,a.hash,a.labels,a.source,a.stamp,
+        rows = db.execute("""SELECT l.scene,l.line,a.kind,a.hash,a.labels,a.source,a.stamp,a.id,
             EXISTS(SELECT 1 FROM bindings b WHERE b.id=a.id AND b.hash=a.hash)
             FROM links l JOIN assets a ON a.id=l.id AND a.kind=l.kind
             WHERE a.kind IN ('sprite','background','bgm','se') ORDER BY l.scene,l.line,a.id""")
-        for scene, n, kind, h, raw, source, version, manual in rows:
+        for scene, n, kind, h, raw, source, version, ident, manual in rows:
             if scene not in approved or not fresh(source, version):
                 continue
             if previous != scene:
@@ -82,9 +90,12 @@ def collect(game, book, knowledge_db):
             labels = {
                 k: v
                 for k, v in effective.items()
-                if k in FIELDS[kind] and safe_label(v)
+                if k in FIELDS[kind] | EXTRA.get(kind, set()) and safe_label(v)
             }
             key = (scene, n, kind, h)
+            if kind in EXTRA:
+                items[key] = dict(id=ident, kind=kind, labels=effective, manual=manual)
+                hashes[key] = h
             records[key] = {
                 "scene": scene,
                 "line": n,
@@ -93,10 +104,33 @@ def collect(game, book, knowledge_db):
                 "labels": labels,
             }
             check(len(records) <= 100000, "素材映射过多，可关闭映射后导出。")
+    if items and (game.folder / "visual.sqlite3").is_file():
+        from . import visual
+        from .asset_agent import Scope
+
+        view = Scope(items, set(), "", "", "ready", hashes)
+        try:
+            visual.enrich(game, view, labels_only=True)
+        except (OSError, sqlite3.Error, ValueError, KeyError, TypeError):
+            return list(records.values())
+        for key, item in items.items():
+            kind = item["kind"]
+            labels = dict(item["labels"])
+            if item.get("layer"):
+                labels.update(layer=item["layer"], group=item.get("group"))
+            records[key]["labels"] = {
+                k: v
+                for k, v in labels.items()
+                if k in FIELDS[kind] | EXTRA[kind] and safe_label(v)
+            }
     return list(records.values())
 
 
-def validate_library(records, scenes, book):
+def library_version(records):
+    return 3 if any(set(r["labels"]) - FIELDS[r["kind"]] for r in records) else 2
+
+
+def validate_library(records, scenes, book, version=2):
     check(isinstance(records, list) and 0 < len(records) <= 100000)
     seen = set()
     for row in records:
@@ -118,7 +152,9 @@ def validate_library(records, scenes, book):
         )
         check(
             isinstance(labels, dict)
-            and set(labels) <= FIELDS[kind]
+            and set(labels)
+            <= (FIELDS[kind] | (EXTRA.get(kind, set()) if version == 3 else set()))
+            and labels.get("layer", "complete") in ("body", "face", "complete")
             and all(safe_label(v) for v in labels.values())
         )
         key = (scene, n, kind, h)
@@ -188,15 +224,54 @@ def pack(turns, game=None, w=None):
             for i, c in enumerate(turn["presentation"]["cues"])
             if c.get("effect")
         }
-        result.append({"hashes": hashes, "effects": effects})
-    return result if any(r["hashes"] or r["effects"] for r in result) else []
+        stage = turn["presentation"]
+        info = {k: stage[k] for k in SCENE if safe_label(stage.get(k))}
+        cues = {
+            str(i): {k: c[k] for k in CUE if safe_label(c.get(k))}
+            for i, c in enumerate(stage["cues"])
+        }
+        if any(cues.values()):
+            info["cues"] = {k: v for k, v in cues.items() if v}
+        row = {"hashes": hashes, "effects": effects}
+        if info:
+            row["visual"] = info
+        result.append(row)
+    return (
+        result
+        if any(r["hashes"] or r["effects"] or "visual" in r for r in result)
+        else []
+    )
 
 
-def unpack(records, turns):
+def unpack(records, turns, version=2):
     check(isinstance(records, list) and len(records) == len(turns))
     count = 0
     for row, turn in zip(records, turns, strict=True):
-        shape(row, "hashes effects")
+        if version == 3 and isinstance(row, dict) and "visual" in row:
+            shape(row, "hashes effects visual")
+            info = row["visual"]
+            check(isinstance(info, dict) and info and set(info) <= SCENE | {"cues"})
+            stage = turn["presentation"]
+            for k in SCENE.intersection(info):
+                check(safe_label(info[k]) and len(info[k]) <= 40)
+                stage[k] = info[k]
+                count += 1
+            extra = info.get("cues", {})
+            check(
+                isinstance(extra, dict)
+                and set(extra) <= {str(i) for i in range(len(stage["cues"]))}
+            )
+            for i, fields in extra.items():
+                check(
+                    isinstance(fields, dict)
+                    and fields
+                    and set(fields) <= CUE
+                    and all(safe_label(v) and len(v) <= 40 for v in fields.values())
+                )
+                stage["cues"][int(i)].update(fields)
+                count += len(fields)
+        else:
+            shape(row, "hashes effects")
         hashes, effects = row["hashes"], row["effects"]
         check(isinstance(hashes, dict) and isinstance(effects, dict))
         cues = turn["presentation"]["cues"]

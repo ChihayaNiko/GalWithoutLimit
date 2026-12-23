@@ -52,8 +52,8 @@ def scope(game, scene, line, lower=1):
     lines = game.book.get(scene) if isinstance(scene, str) else None
     if (
         not lines
-        or type(line) != int
-        or type(lower) != int
+        or type(line) is not int
+        or type(lower) is not int
         or not 1 <= lower <= line <= len(lines)
     ):
         raise ValueError("请指定有效的已读场景区间")
@@ -121,6 +121,10 @@ def scope(game, scene, line, lower=1):
                     "tags": json.loads(tags),
                     "meta": json.loads(meta),
                 }
+    for item in result.items.values():
+        if item["labels"].get("layer") in ("body", "face"):
+            item["layer"] = item["labels"]["layer"]
+            item["group"] = item["labels"].get("group")
     from . import visual
 
     # Enrich a separate snapshot so an unreadable optional index cannot break playback.
@@ -164,7 +168,7 @@ def validate(req):
         isinstance(v, str) and 0 < len(v.strip()) <= 100 for v in query.values()
     ):
         raise ValueError("素材标签无效")
-    if type(req.get("original", False)) != bool or (
+    if type(req.get("original", False)) is not bool or (
         kind not in ("voice", "cg") and "original" in req
     ):
         raise ValueError("原作回放标记无效")

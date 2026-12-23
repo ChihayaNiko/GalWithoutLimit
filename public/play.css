@@ -25,3 +25,25 @@
 #theatre details{padding:8px 12px;margin:8px 0}
 #stageFiles{width:100%}
 @media(max-width:580px){#stage{padding:10px}#theatre form{padding:12px}#stage .glass{padding:12px}#stageChoices button{flex-basis:100%}}
+
+#stageBg{transition:filter .8s ease}
+#stage[data-tone="dusk"] #stageBg{filter:sepia(.47) saturate(1.45) hue-rotate(-22deg) brightness(.91)}
+#stage[data-tone="night"] #stageBg{filter:brightness(.51) saturate(.8) contrast(1.12)}
+#stage[data-tone="night"] #ensemble{filter:brightness(.81) saturate(.85)}
+#stage[data-tone="dawn"] #stageBg{filter:brightness(1.13) sepia(.21)}
+#stage[data-tone="memory"] #stageBg{filter:grayscale(.7) sepia(.37) blur(1px)}
+#sky{position:absolute;inset:0;pointer-events:none;z-index:-1}
+#stage[data-tone="night"] #sky{background:#234e9636}
+#stage[data-tone="dusk"] #sky{background:linear-gradient(160deg,#ff903e36,transparent 75%)}
+#sky::before,#sky::after{content:"";position:absolute;inset:-60px}
+#stage[data-weather="rain"] #sky::before,#stage[data-weather="rain"] #sky::after{
+ background:linear-gradient(105deg,transparent 47%,#def6ff60 50%,transparent 53%) 0 0/31px 28px repeat;
+ animation:stageRain .45s linear infinite}
+#stage[data-weather="snow"] #sky::before,#stage[data-weather="snow"] #sky::after{
+ background:radial-gradient(circle at 22% 25%,#fff9 1.5px,transparent 2.6px),radial-gradient(circle at 77% 64%,#fffb 1px,transparent 2px);
+ background-size:103px 97px;animation:stageSnow 5s linear infinite}
+#stage[data-weather] #sky::after{opacity:.5;animation-duration:1.7s;transform:scale(1.45)}
+#stage[data-weather="fog"] #sky{background:linear-gradient(transparent,#e4f0f566)}
+@keyframes stageRain{to{background-position:-31px 112px}}
+@keyframes stageSnow{to{background-position:103px 194px}}
+@media(prefers-reduced-motion:reduce){#stageBg{transition:none}#stage #sky::before,#stage #sky::after{animation:none!important}}

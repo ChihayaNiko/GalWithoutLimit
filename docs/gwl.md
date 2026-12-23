@@ -80,3 +80,9 @@ GWL 是所选剧情的便携副本。不会持续同步设备，不复制整个�
 v1 私人存档和分享剧情的协议顶层为 format、version、kind、mode、title、source、turns、cursor。format 固定 gwl，version 固定整数 1。分享版的 source 只含 scene 和 summary，turns 是 speaker、text 对象列表。私人版的 source 保存 ranges、aliases、history，turns 为结构化回合。路线摘要用于校验原作兼容性，不能证明文件来源可信。
 
 回归测试使用 `runs/play-venv/bin/python -m unittest test.test_gwl test.test_gwl_knowledge test.test_gwl_media`。
+
+### v3 视觉提示与资料包
+
+私人存档勾选携带素材提示时，若有可移植的视觉字段，导出为 v3。每回合 media 可附带 visual，含时间、季节、天气、光照和从 0 开始的逐句服装、姿势标签。分享剧情仍使用 v1。仅包含指纹或音效时继续使用 v2。旧客户端可取消勾选导出 v1 私人存档。
+
+游戏资料包沿用 GWLK1 容器。出现光照、发色、眼睛、图层角色或组合组名等扩展标签时使用内部版本 3。只收录通过校验的简短白名单标签。接收端需要对应的本地剧本和素材，扫描后按剧本、行号、类别和内容指纹关联。差分组合还需在本机建立基础视觉索引以验证透明度。无需重复运行视觉大模型。导入不会启动绘图，也不会携带原图、生成图、缩略图、参考音频或向量。

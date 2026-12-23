@@ -102,13 +102,13 @@ def read(content):
         size = len(content.encode())
         maximum("文件字节数", size, LIMIT)
         obj = json.loads(content, object_pairs_hook=unique)
-        extended = isinstance(obj, dict) and obj.get("version") == 2
+        extended = isinstance(obj, dict) and obj.get("version") in (2, 3)
         shape(obj, "format version kind title mode source turns cursor" + (" media" if extended else ""))
         check(
             obj["format"] == "gwl"
             and type(obj["version"]) is int
             and (obj["version"] == 1 or (extended and obj["kind"] == "save")),
-            "仅支持 GWL v1 和含素材映射的 v2 私人存档。",
+            "仅支持 GWL v1 和含素材映射的 v2/v3 私人存档。",
         )
         check(obj["kind"] in ("story", "save") and obj["mode"] in ("side", "after"))
         public = obj["kind"] == "story"
@@ -153,7 +153,7 @@ def read(content):
             route(obj["source"])
             if extended:
                 from . import gwl_media
-                gwl_media.unpack(obj["media"], turns)
+                gwl_media.unpack(obj["media"], turns, obj["version"])
         check(type(obj["cursor"]) is int and obj["cursor"] >= 0, "GWL 游标须为非负整数。")
         maximum("游标", obj["cursor"], sum(len(t["lines"]) for t in turns) - 1)
         return obj, turns
@@ -348,7 +348,7 @@ def encode(data, mode, turns, source, game=None, w=None):
         from . import gwl_media
         mappings = gwl_media.pack(turns, game, w)
         if mappings:
-            obj.update(version=2, media=mappings)
+            obj.update(version=3 if any("visual" in m for m in mappings) else 2, media=mappings)
     content = dump(obj)
     read(content)
     if data.get("compression") == "gzip":

@@ -21,6 +21,7 @@ FILES = {
     "/library.css": ("library.css", "text/css; charset=utf-8"),
     "/coast.svg": ("coast.svg", "image/svg+xml"),
     "/storage.js": ("storage.js", "text/javascript; charset=utf-8"),
+    "/stage-art.js": ("stage-art.js", "text/javascript; charset=utf-8"),
     "/stage-media.js": ("stage-media.js", "text/javascript; charset=utf-8"),
     "/play.js": ("play.js", "text/javascript; charset=utf-8"),
     "/play.css": ("play.css", "text/css; charset=utf-8"),

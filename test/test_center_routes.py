@@ -73,6 +73,10 @@ class Features(TestCase):
                     "ecapa",
                     "siglip",
                     "vl",
+                    "turbo",
+                    "pix2pix",
+                    "zimage",
+                    "edit",
                 },
             )
             with self.assertRaises(ValueError):

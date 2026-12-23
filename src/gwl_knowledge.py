@@ -115,7 +115,7 @@ def export(db, book, game=None):
     verify_source(db, book, hashes)
     obj = {"kind": "knowledge", "version": 1, "scenes": hashes, "blocks": blocks}
     if media:
-        obj.update(version=2, media=media)
+        obj.update(version=gwl_media.library_version(media), media=media)
     validate(obj, book)
     raw = dump(obj).encode()
     maximum("资料包解压字节数", len(raw), EXPANDED)
@@ -130,12 +130,12 @@ def export(db, book, game=None):
 
 def validate(obj, book):
     check(isinstance(obj, dict))
-    extended = obj.get("version") == 2
+    extended = obj.get("version") in (2, 3)
     shape(obj, "kind version scenes blocks" + (" media" if extended else ""))
     check(
         obj["kind"] == "knowledge"
         and type(obj["version"]) is int
-        and obj["version"] in (1, 2)
+        and obj["version"] in (1, 2, 3)
     )
     hashes, blocks = obj["scenes"], obj["blocks"]
     check(
@@ -146,7 +146,7 @@ def validate(obj, book):
         check(scene in book, "请先选择与资料包对应的原作。")
         ranges[scene] = {s: (lo, end) for s, lo, end, _ in windows(book[scene])}
     if extended:
-        gwl_media.validate_library(obj["media"], hashes, book)
+        gwl_media.validate_library(obj["media"], hashes, book, obj["version"])
     seen = set()
     for b in blocks:
         shape(b, "scene start history notes portrait revisions")

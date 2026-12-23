@@ -78,6 +78,10 @@ def hardware():
 
 
 NAMES = {
+    "turbo": "SD-Turbo · 默认背景生成（2.58 GB）",
+    "pix2pix": "InstructPix2Pix · 默认图片编辑（2.74 GB）",
+    "zimage": "Z-Image Turbo · 选装背景生成（32.85 GB）",
+    "edit": "Qwen-Image-Edit 2509 · 选装图片编辑（57.72 GB）",
     "siglip": "SigLIP 2 Base · 图片检索",
     "vl": "Qwen3-VL 2B · 图片理解",
     "cloud": "DeepSeek · 剧情生成",
@@ -89,6 +93,17 @@ NAMES = {
     "qwen": "Qwen3-TTS 0.6B · 配音",
 }
 DEPS = {
+    **{
+        k: [
+            "torch",
+            "torchvision",
+            "transformers",
+            "diffusers",
+            "accelerate",
+            "sentencepiece",
+        ]
+        for k in visual_models.RENDER
+    },
     "siglip": ["torch", "torchvision", "transformers", "sentencepiece"],
     "vl": ["torch", "torchvision", "transformers"],
     "llm": ["llama_cpp"],
@@ -246,6 +261,8 @@ def run(action, name):
         message = "已暂停，重新下载可续传"
     except Exception as exc:
         message = f"失败 · {type(exc).__name__}。请检查网络、依赖和模型文件后重试"
+        if str(exc).startswith("磁盘可用空间不足"):
+            message = str(exc)
         if isinstance(exc, ModuleNotFoundError):
             message = f"缺少依赖 {exc.name}，请检查当前服务的 Python 环境"
     with LOCK:
@@ -265,9 +282,9 @@ def handle(data, api_key):
         return inventory(api_key)
     name = data.get("model")
     allowed = {
-        "model-install": ("bge", "llm", "sense", "qwen", "ecapa", "siglip", "vl"),
-        "model-check": ("llm", "voice", "bge", "siglip", "vl"),
-        "model-unload": ("voice", "llm", "siglip", "vl"),
+        "model-install": ("bge", "llm", "sense", "qwen", "ecapa", *visual_models.REPOS),
+        "model-check": ("llm", "voice", "bge", *visual_models.REPOS),
+        "model-unload": ("voice", "llm", *visual_models.REPOS),
     }
     if name not in allowed.get(action, ()):
         raise ValueError("无效的模型操作")

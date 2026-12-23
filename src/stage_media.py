@@ -161,6 +161,9 @@ def handle(game, w, data, count):
             return render(game, w, turn, data)
         view = route_view(game, w)
         plan = resolve(game, w, turn, view=view)
+        if data["action"] == "play-image":
+            from .art import render
+            return render(game,turn,view,plan,data)
         plan.pop("hashes", None)
         if data["action"] == "play-media":
             return plan
