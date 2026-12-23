@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "sources": {
+    "zh.json": {
+      "url": "https://raw.githubusercontent.com/google-deepmind/xquad/7d30520c717524000f0d9d2f9c10a069acd9d285/xquad.zh.json",
+      "sha256": "691d0b3359bc6b8faa8de931dfdfe21d50a65861ae348e32a0d1a0190b0c8835",
+      "license": "CC-BY-SA-4.0"
+    },
+    "ja.json": {
+      "url": "https://raw.githubusercontent.com/yahoojapan/JGLUE/6f071c09316baae89c3d083a90985b4b1cb9968c/datasets/jsquad-v1.3/valid-v1.3.json",
+      "sha256": "fb0a57a35281ff03bbe7f0e878cff5b577985fbe6fcb242e7e8ddb63d1c0ab11",
+      "license": "CC-BY-SA-4.0"
+    },
+    "zh.zip": {
+      "url": "https://raw.githubusercontent.com/thu-coai/CrossWOZ/df82c9fdff91b9b130f2d6b89110d3870ba6260e/data/crosswoz/test.json.zip",
+      "sha256": "e57703894995211bba8638f130dc7df81e8992b71f3c05c10022ad23d6ca5310",
+      "license": "Apache-2.0"
+    },
+    "ja.zip": {
+      "url": "https://raw.githubusercontent.com/nu-dialogue/jmultiwoz/a78dd334b907e12318b76bb23d0a9ed1498b8d15/dataset/JMultiWOZ_1.0.zip",
+      "sha256": "283dea36f5abeea8f016fea2bd4df4dfba67a40f89c4600e47ed701c57ea2bc2",
+      "license": "CC-BY-SA-4.0"
+    },
+    "aszip": {
+      "url": "https://codeload.github.com/global-asp/global-asp/zip/37aa41c3bf929b09adaebbefb763d8c6770ff2bf",
+      "commit": "37aa41c3bf929b09adaebbefb763d8c6770ff2bf",
+      "license": "CC-BY-3.0 (selected texts)"
+    }
+  },
+  "files": {
+    "qa-zh.jsonl": {
+      "rows": 240,
+      "sha256": "2bbe7bf9a9884c492c0edac8011f0ebf5fbb6f3acbcf620dbd812dbd75141613"
+    },
+    "dialog-zh.jsonl": {
+      "rows": 499,
+      "sha256": "8206e4247786c90a0fe2736eb51c3326cbff0f00e1c1de4394aaa223d627429a"
+    },
+    "asp-zh.jsonl": {
+      "rows": 54,
+      "sha256": "22181d6cae702ef6a6a1e24651032646c1128d031b249581221492379e516dc9"
+    },
+    "qa-ja.jsonl": {
+      "rows": 1145,
+      "sha256": "8c21203913b76118a630e376dfc54dc726cab37aa6e66c8a49faf8c9f46c7742"
+    },
+    "dialog-ja.jsonl": {
+      "rows": 293,
+      "sha256": "7d76bac35ed184281d75bec8398d6a34ba30e6e01f8e8c038ee60cd2e15b7b16"
+    },
+    "asp-ja.jsonl": {
+      "rows": 33,
+      "sha256": "c2d1779d24db3ff554cf79e778b576b4241737b6857a0d9c4decee3a160667f7"
+    }
+  }
+}

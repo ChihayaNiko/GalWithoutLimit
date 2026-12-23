@@ -71,7 +71,7 @@ def register(scope, w, revision):
     return dict(session=token, revision=revision)
 
 
-def handle(data, book, knowledge, folder, index, api_key, game=None):
+def handle(data, book, knowledge, folder, index, api_key, game=None, *, client=None):
     action = data["action"]
     scope = str(folder.resolve())
     now = monotonic()
@@ -165,7 +165,9 @@ def handle(data, book, knowledge, folder, index, api_key, game=None):
             return export(data, w, mode, session.rev if session else len(w.turns), game)
         if w.turns and w.turns[-1].get("end") and (not session or session.rev):
             raise ValueError("本段故事已结束，可另开插曲或从历史分支。")
-        turn = generate(w, knowledge, mode, data, DeepSeek(api_key), index)
+        if client is None:
+            client = DeepSeek(api_key)
+        turn = generate(w, knowledge, mode, data, client, index)
         if session:
             with _guard:
                 w.turns.append(turn)

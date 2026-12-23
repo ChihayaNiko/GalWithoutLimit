@@ -1,0 +1,102 @@
+{
+  "date": "2026-12-23",
+  "suite": "combined",
+  "cases_digest": "462e77aa330b4264352712bc5527e574f338df701217232bbe6bcb129e57c520",
+  "mode": "offline mock and replay",
+  "summary": {
+    "n": 1078,
+    "passed": 1078,
+    "all_trials_passed": 1078,
+    "distinct": 1078,
+    "p50_ms": 11.16,
+    "p95_ms": 15.85,
+    "completed_turns": 1810,
+    "turn_p50_ms": 4.5,
+    "turn_p95_ms": 7.036,
+    "calls": 14940,
+    "http": 0,
+    "usage_records": 0,
+    "input_tokens": null,
+    "output_tokens": null,
+    "generation_input_tokens": null,
+    "generation_output_tokens": null,
+    "judge_count": 0,
+    "judge_mean": null,
+    "roles": {
+      "game-master": 1890,
+      "narrative-director": 1910,
+      "character-simulator": 3700,
+      "scene-writer": 1890,
+      "canon-editor": 1890,
+      "续写事件提取": 1830,
+      "presentation-director": 1830
+    }
+  },
+  "replay": {
+    "n": 1078,
+    "passed": 1078,
+    "all_trials_passed": 1078,
+    "distinct": 1078,
+    "p50_ms": 10.05,
+    "p95_ms": 14.21,
+    "completed_turns": 1810,
+    "turn_p50_ms": 4.04,
+    "turn_p95_ms": 6.337,
+    "calls": 14940,
+    "http": 0,
+    "usage_records": 0,
+    "input_tokens": null,
+    "output_tokens": null,
+    "generation_input_tokens": null,
+    "generation_output_tokens": null,
+    "judge_count": 0,
+    "judge_mean": null,
+    "roles": {
+      "game-master": 1890,
+      "narrative-director": 1910,
+      "character-simulator": 3700,
+      "scene-writer": 1890,
+      "canon-editor": 1890,
+      "续写事件提取": 1830,
+      "presentation-director": 1830
+    }
+  },
+  "comparison": {
+    "regressed": [],
+    "recovered": [],
+    "missing": [],
+    "added": []
+  },
+  "retrieval": {
+    "zh": {
+      "zh": {
+        "n": 1190,
+        "top1": 1119,
+        "top3": 1173,
+        "mrr3": 0.9612
+      }
+    },
+    "ja": {
+      "ja": {
+        "n": 4442,
+        "top1": 4201,
+        "top3": 4369,
+        "mrr3": 0.9633
+      }
+    },
+    "parallel": {
+      "ja-zh": {
+        "n": 31,
+        "top1": 29,
+        "top3": 31,
+        "mrr3": 0.9677
+      },
+      "zh-ja": {
+        "n": 31,
+        "top1": 30,
+        "top3": 30,
+        "mrr3": 0.9677
+      }
+    }
+  }
+}

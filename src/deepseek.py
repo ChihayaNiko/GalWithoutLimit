@@ -17,7 +17,8 @@ class ProviderFailure(RuntimeError):
 
 
 class DeepSeek:
-    def __init__(self, api_key, endpoint=ENDPOINT):
+    def __init__(self, api_key, endpoint=ENDPOINT, *, transport=None):
+        self.transport = transport
         self.api_key = api_key
         self.endpoint = endpoint
 
@@ -42,7 +43,7 @@ class DeepSeek:
                 },
             )
             try:
-                with urlopen(request, timeout=55) as response:
+                with (self.transport or urlopen)(request, timeout=55) as response:
                     payload = json.load(response)
                 sink = usage_sink.get()
                 if sink is not None and isinstance(payload, dict) and isinstance(payload.get("usage"), dict):

@@ -1,0 +1,12 @@
+[
+ {"scenario":"side","mode":"side"},
+ {"scenario":"after","mode":"after"},
+ {"scenario":"memory","mode":"after","rounds":2},
+ {"scenario":"private","mode":"side","secret":"暗号白鸟"},
+ {"scenario":"tool","mode":"side","tool":"route.get_choices"},
+ {"scenario":"replan","mode":"after","replans":1},
+ {"scenario":"block","mode":"after","error":"本轮未执行","last":"game-master"},
+ {"scenario":"denied","mode":"after","error":"拒绝越权工具调用","last":"narrative-director"},
+ {"scenario":"reject","mode":"after","error":"场景未通过审查","last":"canon-editor"},
+ {"scenario":"bad-stage","mode":"after","error":"演出未逐行覆盖","last":"presentation-director"}
+]

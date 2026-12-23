@@ -81,6 +81,8 @@ bin/ainovel-cli --version
 
 ## 验证
 
+[多 Agent 离线评测与回放](eval/README.md) 使用原创中日文案例，运行 `python -m eval.cli` 可生成本地报告。
+
 ```sh
 python3 -m unittest discover -s test
 (cd vendor/ainovel && go test ./...)
