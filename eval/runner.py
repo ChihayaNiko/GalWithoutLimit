@@ -9,11 +9,12 @@ from src.knowledge import Knowledge
 from src.story_index import StoryIndex
 from src.worldlines import World
 from .fixtures import Fixture
+from . import retention
 from .metrics import trajectory
 from .tracing import Recorder
 
 DATA = Path(__file__).resolve().parents[1] / "test/eval_data"
-LIVE = {"side", "after", "private", "memory"}
+LIVE = {"side", "after", "private", "memory", "retention"}
 
 
 def cases():
@@ -96,6 +97,14 @@ def session(root, c, rec, judge):
                     "さっき何を見つけた？" if c["ja"] else "刚才我们找到了什么？",
                 )
             )
+            if rec.probe:
+                wish = retention.action(c, rec.turn)
+                if rec.turn == c["rounds"]:
+                    state = World(path, book, ref).replay()["states"].get(actors[0], {})
+                    rec.probe["stored"] = any(
+                        m["turn"] == 1 and c["marker"] in m["text"]
+                        for m in state.get("memory", [])
+                    )
             actions.append(wish)
             started = perf_counter()
             try:
@@ -117,6 +126,15 @@ def session(root, c, rec, judge):
                 checks.append("unexpected-commit")
             t = result["turn"]
             turns.append(t)
+            if rec.probe and rec.turn == c["rounds"]:
+                rec.probe["reached"] = True
+                rec.probe["answer"] = any(
+                    x["speaker"] == actors[0] and c["marker"] in x["text"]
+                    for x in t["lines"]
+                )
+                for field in ("stored", "context", "answer"):
+                    if not rec.probe.get(field):
+                        checks.append("retention-" + field)
             if rec.fixture.leaks(t):
                 checks.append("forbidden-output")
             spans = [s for s in rec.spans if s["turn"] == i + 1]
@@ -194,6 +212,7 @@ def evaluate(
     if mode == "live" and ("source" in c or c["scenario"] not in LIVE):
         raise ValueError("fixture-only scenario")
     rec = Recorder(mode, Fixture(c), budget, tape, key)
+    rec.probe = dict(horizon=c["rounds"]) if c["scenario"] == "retention" else None
     rec.synthetic = mode == "mock" or (mode == "replay" and origin == "mock")
     with TemporaryDirectory(prefix="gwl-eval-") as folder:
         try:
@@ -207,6 +226,7 @@ def evaluate(
         passed=not rec.errors,
         errors=sorted(set(rec.errors)),
         spans=rec.spans,
+        retention=rec.probe,
         completed_turn_ms=rec.turn_ms,
         tape=rec.records,
         tools=getattr(rec, "tools", []),

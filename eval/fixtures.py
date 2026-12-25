@@ -1,6 +1,7 @@
 """Synthetic provider responses and checks on the actual model inputs."""
 
 import json
+from . import retention
 
 
 def contains(value, text):
@@ -24,6 +25,14 @@ class Fixture:
         return any(s in text for s in self.c["hidden"])
 
     def inspect(self, rec, role, actor, context):
+        if (
+            self.c["scenario"] == "retention"
+            and rec.turn == self.c["rounds"]
+            and actor == self.c["actors"][0]
+        ):
+            rec.probe["context"] = contains(
+                context["context"]["self"], self.c["marker"]
+            )
         if self.leaks(context):
             rec.errors.append("forbidden-context")
         if self.c.get("source") in ("crosswoz", "jmultiwoz") and role in (
@@ -51,6 +60,7 @@ class Fixture:
                 rec.errors.append("private-fact")
         if (
             role == "game-master"
+            and self.c["scenario"] != "retention"
             and rec.turn > 1
             and not any(
                 contains(context["context"].get(k, []), self.history)
@@ -82,6 +92,9 @@ class Fixture:
             else c.get("next_line", "大切にしよう。" if c["ja"] else "这次可要保管好。")
         )
         wish = c["next_wish"] if turn == 2 and "next_wish" in c else c["wish"]
+        if scenario == "retention":
+            wish = retention.action(c, turn)
+            line = retention.answer(c, turn)
         return {
             "game-master": dict(
                 action="block" if scenario == "block" else "allow",
@@ -104,7 +117,9 @@ class Fixture:
                 events=[
                     dict(
                         name=c["actors"][0],
-                        kind="经历",
+                        kind="重要经历"
+                        if scenario == "retention" and turn == 1
+                        else "经历",
                         text=line[:40].strip(),
                         quote=line[:160],
                     )

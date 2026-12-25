@@ -16,6 +16,8 @@ from uuid import uuid4
 from src.deepseek import MODEL
 from src.play_agents import ROLES, config
 from .metrics import compare
+from .performance import performance, validate_price
+from . import retention
 from .runner import cases, evaluate, LIVE
 from .tracing import Budget, digest
 
@@ -100,7 +102,12 @@ def report(folder, meta, rows, delta):
                     for s in r["spans"]
                 ],
             )
-    data = dict(meta=meta, summary=summary(rows), comparison=delta, results=rows)
+    stats = summary(rows)
+    stats.update(
+        performance=performance(rows, meta.get("rates")),
+        retention=retention.summary(rows),
+    )
+    data = dict(meta=meta, summary=stats, comparison=delta, results=rows)
     (folder / "report.json").write_text(
         json.dumps(data, ensure_ascii=False, indent=2), "utf8"
     )
@@ -141,7 +148,9 @@ def main():
     p.add_argument(
         "--split", choices=["dev", "validation", "holdout", "all"], default=None
     )
-    p.add_argument("--suite", choices=["core", "open", "combined"], default="core")
+    p.add_argument(
+        "--suite", choices=["core", "open", "combined", "retention"], default="core"
+    )
     p.add_argument("--case", help="exact ID within the selected split")
     p.add_argument("--repeat", type=int, default=1)
     p.add_argument("--out", type=Path, default=Path("runs/evaluations"))
@@ -150,7 +159,18 @@ def main():
     p.add_argument("--judge", action="store_true")
     p.add_argument("--allow-send", action="store_true")
     p.add_argument("--max-requests", type=int, default=0)
+    p.add_argument(
+        "--rates", type=Path, help="currency, input, cached, output per million tokens"
+    )
     args = p.parse_args()
+    rates = None
+    if args.rates:
+        if args.mode != "live":
+            p.error("rates require live mode")
+        try:
+            rates = validate_price(json.loads(args.rates.read_text("utf8")))
+        except (ValueError, OSError) as exc:
+            p.error(str(exc))
     if not 1 <= args.repeat <= 100:
         p.error("repeat must be 1..100")
     key = None
@@ -163,12 +183,14 @@ def main():
     if (args.mode == "replay") != bool(args.tape):
         p.error("use --tape only with replay")
     source = json.loads(args.tape.read_text("utf8")) if args.tape else None
-    if args.mode == "live" and args.suite != "core":
+    if args.mode == "live" and args.suite not in ("core", "retention"):
         p.error("external corpora are offline only")
     if args.split is None:
         args.split = "dev" if args.suite == "core" else "all"
     all_cases = cases() if args.suite != "open" else []
-    if args.suite != "core":
+    if args.suite == "retention":
+        all_cases = retention.cases()
+    elif args.suite != "core":
         from .open_data import pipeline
 
         all_cases.extend(pipeline())
@@ -209,6 +231,7 @@ def main():
     folder.mkdir(parents=True, mode=0o700)
     meta = dict(
         suite=args.suite,
+        rates=rates,
         origin=origin,
         mode=args.mode,
         model=MODEL if key else None,

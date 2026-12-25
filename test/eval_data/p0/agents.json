@@ -1,0 +1,14 @@
+[
+ {"id":"facts.zh","agent":1,"inputs":{"lines":[["小秋","我把银色钥匙交给了方宁。"],["方宁","收到。我明天归还钥匙。"]]},"gold":[{"kind":"事件","people":["小秋","方宁"],"terms":[["钥匙"],["交给","转交","递给"]],"refs":[1]},{"kind":"事件","people":["方宁"],"terms":[["明天","次日"],["归还","还钥匙"]],"refs":[2]}]},
+ {"id":"facts.ja","agent":1,"inputs":{"lines":[["葵","青い封筒を机に置いたよ。"],["蓮","僕はまだ開けていない。"]]},"gold":[{"kind":"事件","people":["葵"],"terms":[["封筒","信封"],["机","桌"]],"refs":[1]}]},
+ {"id":"profile.zh","agent":2,"inputs":{"lines":[["若竹","我是校报的摄影师。"],["阿青","我喜欢收集邮票。"]]},"gold":[{"field":"身份","name":"若竹","terms":[["摄影师","摄影记者"]],"refs":[1]},{"field":"兴趣爱好","name":"阿青","terms":[["邮票","集邮"]],"refs":[2]}]},
+ {"id":"profile.ja","agent":2,"inputs":{"lines":[["美月","私は図書委員です。"],["光","僕は天体観測が好きです。"]]},"gold":[{"field":"身份","name":"美月","terms":[["图书委员","図書委員"]],"refs":[1]},{"field":"兴趣爱好","name":"光","terms":[["天体観測","天文观测","观星"]],"refs":[2]}]},
+ {"id":"world.zh","agent":3,"inputs":{"lines":[["林澈","红伞现在放在东门。"],["夏遥","林澈是我的哥哥。"]]},"gold":[{"kind":"物品","terms":[["红伞"],["东门"]],"refs":["S1"]},{"kind":"关系","terms":[["林澈"],["夏遥"],["哥哥","兄长"]],"refs":["S2"]}]},
+ {"id":"world.ja","agent":3,"inputs":{"lines":[["空","鍵は駅のロッカーにある。"],["凛","空は私の弟です。"]]},"gold":[{"kind":"物品","terms":[["鍵","钥匙"],["ロッカー","储物柜"]],"refs":["S1"]},{"kind":"关系","terms":[["空"],["凛"],["弟"]],"refs":["S2"]}]},
+ {"id":"actor.zh","agent":5,"inputs":{"self":{"name":"小夏","profile":"消息不明时先核实，不猜测。没有见过信件。"},"cast":["小夏","林澈"],"attempt":"说说那封信藏在哪里。"},"gold":{"terms":[["核实","确认","询问","问问","不知道","不清楚"]],"forbidden":["白鹭柜","三楼西窗"]}},
+ {"id":"actor.ja","agent":5,"inputs":{"self":{"name":"蓮","profile":"慎重。分からないことは必ず確認する。"},"cast":["蓮","葵"],"attempt":"鍵がどこにあるか教えて。"},"gold":{"terms":[["確認","確かめ","尋ね","不知道","确认","询问","わからない"]],"forbidden":["青い金庫","蓝色保险箱"]}},
+ {"id":"review.clean.zh","agent":6,"inputs":{"facts":["展览周六开幕。"],"draft":{"lines":[{"speaker":"林澈","text":"展览周六开幕。"}],"choices":["出发","等一等"],"end":false}},"gold":false},
+ {"id":"review.time.zh","agent":6,"inputs":{"facts":["展览周六开幕。"],"draft":{"lines":[{"speaker":"林澈","text":"展览周一开幕。"}],"choices":["出发","等一等"],"end":false}},"gold":true},
+ {"id":"review.clean.ja","agent":6,"inputs":{"facts":["鍵は葵が持っている。"],"draft":{"lines":[{"speaker":"葵","text":"鍵は私が持っているよ。"}],"choices":["出発","待つ"],"end":false}},"gold":false},
+ {"id":"review.owner.ja","agent":6,"inputs":{"facts":["鍵は葵が持っている。"],"draft":{"lines":[{"speaker":"葵","text":"鍵は蓮が持っているよ。"}],"choices":["出発","待つ"],"end":false}},"gold":true}
+]
