@@ -29,17 +29,33 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <div id="recent"></div>
 <button class="import" data-go="gwl"><b>↓　导入 GWL</b><span>游戏资料包、私人存档与剧情回放</span><i>→</i></button>
 </div>
-<div data-panel="add" hidden><button class="link" data-go="home">← 返回游戏库</button><h1>添加游戏</h1><section>
-<p><button id="exe" class="primary">添加游戏 EXE</button> <button id="folder">仅导入剧本目录</button></p>
-<small>选择实际显示游戏窗口的程序，不会启动它。登记后自动扫描所在目录，游戏运行时识别窗口对白。两种模式均扫描可读剧本和 XP3 内的文本。目录模式不观察窗口。</small>
-<p>只读取本地游戏，不改动原作文件或存档。</p></section></div>
+<div data-panel="add" hidden><button class="link" data-go="home">← 返回游戏库</button>
+<div class="addIntro"><h1>添加游戏</h1><p>选择一个本地来源。扫描结束后，你会看到读到了多少剧情，以及接下来可以做什么。</p></div>
+<div class="sourceGrid">
+<button id="exe"><span>游戏程序 · EXE</span><b>选择游戏程序　↗</b>选择实际显示游戏窗口的程序。先扫描安装目录，找不到剧本时也能跟随窗口记录对白。</button>
+<button id="folder"><span>剧本目录</span><b>选择文件夹　↗</b>适合已有剧本文件的游戏。只扫描所选目录，不观察游戏窗口。</button>
+</div><p class="localNote">仅在本机扫描，不会启动游戏或修改原作文件与存档。</p></div>
+<dialog id="scanDialog" aria-labelledby="scanTitle" aria-describedby="scanText">
+<div class="scanArt" aria-hidden="true">✦</div>
+<div class="scanBody"><small id="scanStep"></small>
+<div role="status"><h2 id="scanTitle"></h2><p id="scanText"></p></div>
+<progress aria-label="正在读取游戏"></progress>
+<div class="row"><small id="scanTime"></small><button id="scanLeave" hidden>在后台继续</button></div></div>
+</dialog>
 <div data-panel="detail" hidden>
 <button class="link" data-go="home">← 返回游戏库</button>
 <div id="banner"><small id="gameLabel"></small><h1 id="gameTitle"></h1><span id="gameState"></span></div>
 <div class="row bannerActions"><button id="resumeTurn" hidden>找回上次生成</button><button id="sampleRead" hidden>▷ 试玩原文</button><button id="quickContinue" class="primary" hidden>继续游玩</button>
 <label class="coverPicker">更换封面<input id="coverFile" type="file" accept="image/jpeg,image/png,image/webp" hidden></label>
 <button id="resetCover" class="link" hidden>恢复默认</button></div>
-<div class="modes">
+<section id="scanResult" hidden>
+<div class="scanSummary"><span id="scanIcon" aria-hidden="true"></span><div>
+<h2 id="scanHeadline" role="status"></h2><p id="scanHint"></p></div></div>
+<div id="scanStats"></div><div id="scanTasks"></div>
+<div class="scanActions"><button id="scanObserve" class="primary">恢复窗口识别</button><button id="scanSetup">设置窗口识别</button>
+<button id="scanAgain">重新扫描</button><button id="scanOther" data-go="add">选择其他来源</button>
+<button class="link" data-go="info">查看读取详情　→</button></div></section>
+<div class="modes" id="storyModes">
 <button data-go="side"><span>01　/　SIDE STORY</span><b>即时插曲　↗</b>从当前进度开始，退出即结束</button>
 <button data-go="after"><span>02　/　AFTER STORY</span><b>结局后日谈　↗</b>选择一个结局，开启独立存档</button>
 </div>
@@ -327,12 +343,13 @@ let game='',info,turns=[],index=0,busy=false,ready=false
 const resetVisual=visualPanel(call,()=>({game,...(world?ref():{scene:scene.value,line:Number(line.value)})}))
 const ui=libraryUI((id,view='detail',savedId)=>run('切换游戏…',async()=>{
  if(id!==game)await loadGame(id)
+ else await refresh()
  ui.show(view)
  if(savedId&&Array.from($('world').options).some(o=>o.value===savedId)){
   await openWorld(savedId)
   if(world.afterStory)await launchPlay('after',world.turns.length?'':wish.value,world.turns.length?'':brief.value)
  }
-}))
+}),call)
 const status=s=>$('status').textContent=s
 let routes=[],route=null,world=null,preview=null
 const disk=editorStorage(call,()=>game,message=>$('storageError').textContent=message)
@@ -349,10 +366,7 @@ $('storageBackup').onclick=()=>run('正在备份…',async()=>{
   report.textContent='已校验备份 · '+parts.join('、')+' · '+result.files+' 个文件 · '+(result.bytes/1048576).toFixed(2)+' MiB · '+result.path
  }catch(e){report.textContent='备份未完成 · '+e.message;throw e}
 })
-$('relinkGame').onclick=()=>run('核对游戏目录…',async()=>{
- const result=await call({action:'relink'})
- if(result.game){await loadGame(result.game);ui.show('detail')}
-})
+$('relinkGame').onclick=()=>importGame('relink')
 function showRoutes(selected){
  routes=JSON.parse(disk.get('gal.routes.'+game)||'[]')
  route=routes.find(r=>r.name===selected)||null
@@ -410,7 +424,7 @@ let store=null,revision=0,draftMeta=null
 let session='',evidence=[],memory='',latest,enabled
 const slot=()=>world?'gal.world.'+JSON.stringify(pos()):'gal.reader.v2.'+JSON.stringify(session?{...pos(),session}:pos())
 async function call(body){
- const res=await fetch('/api/reading',{signal:body.action?.startsWith('turn-')?AbortSignal.timeout(12000):undefined,method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({game,...body})})
+ const res=await fetch('/api/reading',{signal:(body.action?.startsWith('turn-')||body.action==='status')?AbortSignal.timeout(12000):undefined,method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({game,...body})})
  if(['play-asset','play-voice'].includes(body.action)&&res.ok)return res.blob()
  const data=await res.json()
  if(!res.ok)throw Object.assign(Error(data.error),{rejected:true})
@@ -978,17 +992,64 @@ async function loadGame(id){
 
 }
 $('games').onchange=()=>run('切换游戏…',()=>loadGame($('games').value))
-for(const mode of ['folder','exe'])$(mode).onclick=()=>run('请在本机窗口选择游戏…',async()=>{
- const result=await call({action:'pick',mode})
- if(result.game){await loadGame(result.game);ui.show('detail')}
-})
+function importGame(action,mode){
+ return run('',async()=>{
+  const dlg=$('scanDialog'),leave=$('scanLeave')
+  let background=false,start=Date.now(),id
+  function step(number,title,hint){
+   $('scanStep').textContent='导入游戏　/　'+number+' · 3'
+   $('scanTitle').textContent=title
+   $('scanText').textContent=hint
+   $('scanTime').textContent=''
+   leave.hidden=number!==2
+   leave.disabled=false
+   start=Date.now()
+  }
+  leave.onclick=()=>{background=true;leave.hidden=true}
+  dlg.oncancel=e=>{e.preventDefault();if(!leave.hidden)leave.click()}
+  step(1,'选择本地游戏','请在系统窗口中选择'+(mode==='folder'?'剧本文件夹':'游戏安装位置或程序')+'。取消选择即可返回。')
+  dlg.showModal()
+  const timer=setInterval(()=>{$('scanTime').textContent='已等待 '+Math.floor((Date.now()-start)/1000)+' 秒'},1000)
+  try{
+   let data
+   if(action==='rescan'){
+    id=game
+    step(2,'正在重新解析剧情','正在检查本地文件，已有存档会保留。')
+    data=await call({action})
+   }else{
+    id=(await call({action,mode})).game
+    if(!id)return
+    step(2,'正在解析剧情','正在扫描剧本与资源包，整理可读场景。大型游戏可能需要几分钟。')
+    data=await call({action:'status',game:id})
+   }
+   const opened=Date.now()
+   while(data.stage==='扫描中'&&!background){
+    await new Promise(resolve=>setTimeout(resolve,550))
+    if(!background)data=await call({action:'status',game:id})
+   }
+   if(!background&&Date.now()-opened<450)await new Promise(resolve=>setTimeout(resolve,450-(Date.now()-opened)))
+   step(3,background?'正在打开游戏页':'正在整理读取结果','场景索引和人物资料会在后台继续更新。')
+   if(action==='rescan')await refresh()
+   else await loadGame(id)
+   dlg.close()
+   ui.show('detail')
+  }catch(error){
+   const detail=error.rejected?error.message:'请确认本地服务正在运行，然后刷新游戏库。'
+   throw Error((id?'暂时无法显示解析结果。':'未能添加游戏。')+detail)
+  }finally{clearInterval(timer);if(dlg.open)dlg.close()}
+ })
+}
+for(const mode of ['folder','exe'])$(mode).onclick=()=>importGame('pick',mode)
+$('scanAgain').onclick=()=>importGame('rescan')
+$('scanObserve').onclick=()=>run('恢复窗口识别…',()=>refresh(true))
+$('scanSetup').onclick=()=>{ui.show('info');$('ocrOptions').open=true;$('ocrOptions').scrollIntoView({block:'center'})}
 $('ragPrune').onclick=()=>run('清理未引用向量…',async()=>{
  const result=await call({action:'rag-prune'})
  $('ragCleaned').textContent='已清理 '+result.deleted+' 条向量'
  await refresh()
 })
 $('ragRebuild').onclick=()=>run('提交重建任务…',async()=>{await call({action:'rag-rebuild'});await refresh()})
-$('rescan').onclick=()=>run('更新剧本…',async()=>{await call({action:'rescan'});await refresh()})
+$('rescan').onclick=()=>importGame('rescan')
 let endCards=[],endCard=null
 const endCache=c=>'gal.end.v1.'+JSON.stringify([game,c.key,c.n,c.version])
 async function showEnding(){

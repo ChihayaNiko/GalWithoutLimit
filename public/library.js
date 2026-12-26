@@ -6,11 +6,85 @@ export function sceneCount(data,info){
  return Object.keys(data.scenes??info.scenes).filter(key=>key!==info.demo).length
 }
 
-export function libraryUI(selectGame){
+// A registered title can have no script, or only lines captured during play.
+export function scanResult(data){
+ const rows=Object.entries(data.scenes||{}).filter(([,n])=>n>0)
+ const scripts=rows.filter(([key])=>!key.startsWith('OCR · ')).length
+ const lines=rows.reduce((sum,[,n])=>sum+n,0)
+ const warnings=[]
+ if(data.xp3_failed)warnings.push(data.xp3_failed+' 个 XP3 包读取失败')
+ if(data.xp3_protected)warnings.push(data.xp3_protected+' 个包包含未支持的条目')
+ if(data.skipped)warnings.push('跳过 '+data.skipped+' 项')
+ const result=(state,title,hint)=>({state,title,hint,scripts,lines,warnings})
+ if(data.stage==='扫描中')return result('working','正在解析剧情','可以返回游戏库。扫描完成后，这里会自动更新。')
+ if(/^扫描失败|^扫描缺少/.test(data.stage))return result('error','扫描未完成',data.stage.replace(/。$/,'')+'。'+(lines?'下方保留了可用的场景。':''))
+ if(scripts)return result(warnings.length?'partial':'ready',warnings.length?'已读到剧情，部分内容未读取':'剧情已就绪',
+ '从下方选择即时插曲，或从结局开始后日谈。'+(data.stage?.startsWith('建库失败')?data.stage+'。':''))
+ if(lines)return result('observed','已记录窗口对白','目前只有游玩时记录的对白。继续推进原作可补充内容。')
+ if(data.live)return result('waiting',data.enabled?'未找到剧本，等待窗口对白':'未找到剧本，窗口识别已暂停',
+ (data.enabled?'':'先恢复窗口识别。')+'启动原作，让对白框保持可见并推进几句。读到第一句后，页面会自动更新。')
+ return result('empty','未找到可读剧情','文件夹模式只扫描本地剧本。请检查所选目录，或改选游戏 EXE，随游玩记录窗口对白。')
+}
+
+export function libraryUI(selectGame,call){
+ const badges=new Map()
+ function badge(id,data){
+  const tag=badges.get(id)
+  if(!tag)return
+  if(!id){
+   tag.textContent=sceneCount({},data)+' 个场景 · 本地剧本'
+   return
+  }
+  const r=scanResult(data)
+  tag.textContent=r.state==='ready'?r.scripts+' 个场景 · 剧情已就绪':r.title
+  tag.dataset.state=r.state
+ }
+ function checkShelf(activeOnly=false){
+  for(const [id,tag] of badges){
+   if(id===current||tag.pending||(activeOnly&&!['working','waiting'].includes(tag.dataset.state)))continue
+   tag.pending=true
+   call(id?{action:'status',game:id}:{game:id}).then(data=>{
+    if(badges.get(id)===tag&&current!==id)badge(id,data)
+   }).catch(()=>{tag.textContent='状态暂不可用'}).finally(()=>{tag.pending=false})
+  }
+ }
+ function renderScan(data){
+  const box=$('scanResult')
+  box.hidden=!current
+  $('storyModes').hidden=false
+  if(!current)return
+  badge(current,data)
+  const r=scanResult(data),working=r.state==='working',empty=!r.lines
+  box.dataset.state=r.state
+  $('storyModes').hidden=working||empty
+  $('scanIcon').textContent=working?'…':empty||r.state==='error'?'!':'✓'
+  if($('scanHeadline').textContent!==r.title)$('scanHeadline').textContent=r.title
+  $('scanHint').textContent=r.hint
+  $('scanStats').textContent=working?'':[
+   r.scripts+' 个剧本场景',r.lines.toLocaleString('zh-CN')+' 行文本',
+   (data.packed||0)+' 个资源包',...r.warnings
+  ].join('　·　')
+  const k=data.knowledge,tasks=[]
+  if(!working&&r.lines){
+   tasks.push('场景索引 '+(data.count||0)+' / '+(data.total||r.scripts||1)+' · '+(data.stage||'准备中'))
+   if(k)tasks.push('资料分析 '+k.done+' / '+k.total+' · '+(k.paused?'已暂停':k.stage))
+   const failed=(k?.failed||0)+(k?.profile_failed||0)+(k?.consolidation?.failed||0)
+   if(failed)tasks.push(failed+' 项分析失败，请查看读取详情')
+   if(!data.cloud)tasks.push('生成新剧情前请先在设置中配置 DeepSeek')
+  }
+  if(!working&&data.live)tasks.push('窗口识别 · '+(data.enabled?data.phase:'已暂停'))
+  $('scanTasks').textContent=tasks.join('　｜　')
+  $('scanObserve').hidden=working||!data.live||data.enabled
+  $('scanSetup').hidden=working||!data.live||!data.ocr
+  $('scanAgain').hidden=working
+  $('scanOther').hidden=working||(!empty&&r.state!=='error')
+ }
+
  let current,games={}
  const key='gal.recent.v1'
  function show(view){
   document.body.dataset.view=view
+  if(view==='home')checkShelf()
   for(const panel of document.querySelectorAll('[data-panel]'))
    panel.hidden=!panel.dataset.panel.split(' ').includes(view)
   $('heading').textContent=titles[view]
@@ -50,6 +124,7 @@ export function libraryUI(selectGame){
  function populate(catalog,id){
   if(current!==id){$('mediaFiles').value='';$('mediaReport').textContent=''}
   current=id;games=catalog
+  badges.clear()
   $('shelf').replaceChildren()
   for(const [i,[value,name]] of Object.entries(catalog).entries()){
    const demo=!value&&name==='原创示例'
@@ -60,7 +135,15 @@ export function libraryUI(selectGame){
    title.textContent=demo?'潮汐电台':name
    button.style.setProperty('--tone',i*52+'deg')
    cover(button,value)
-   button.append(tag,title,'进入游戏　→')
+   button.append(tag,title)
+   if(!demo){
+    const state=document.createElement('span')
+    state.className='shelfState'
+    state.textContent='正在检查剧情…'
+    badges.set(value,state)
+    button.append(state)
+   }
+   button.append('进入游戏　→')
    button.onclick=()=>selectGame(value)
    $('shelf').append(button)
    if(value===id){
@@ -69,6 +152,7 @@ export function libraryUI(selectGame){
     $('banner').style.setProperty('--tone',i*52+'deg')
    }
   }
+  checkShelf()
   cover($('banner'),id)
   $('resetCover').hidden=!localStorage.getItem(artKey(id))
   $('filterGames').hidden=Object.keys(catalog).length<2
@@ -77,8 +161,11 @@ export function libraryUI(selectGame){
   drawRecent()
  }
  function update(data,info){
+  if(!current)badge('',info)
+  if(document.body.dataset.view==='home')checkShelf(true)
+  renderScan({...data,cloud:info.cloud})
   const n=sceneCount(data,info),k=data.knowledge
-  $('gameState').textContent=games[current]==='原创示例'&&!current?'内置试玩　·　即时插曲与后日谈':(n?n+' 个可读场景':'暂无可读场景')+'　·　'+(k?.done?k.done+' 个资料片段':'暂无剧情资料')
+  $('gameState').textContent=data.stage==='扫描中'?'正在读取本地文件…':games[current]==='原创示例'&&!current?'内置试玩　·　即时插曲与后日谈':(n?n+' 个可读场景':'暂无可读场景')+'　·　'+(k?.done?k.done+' 个资料片段':'暂无剧情资料')
   $('noKnowledge').hidden=!!k
   $('modelState').textContent=info.cloud?'DeepSeek 已配置':'未配置 DeepSeek，仍可查看本地资料和回放。'
  }
