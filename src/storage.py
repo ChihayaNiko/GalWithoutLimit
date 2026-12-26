@@ -21,6 +21,7 @@ FILES = {
     "source.json",
     "cursor.json",
     "observations.jsonl",
+    "witch-scenes.json",
     "paused",
     "identity.json",
 }
@@ -209,7 +210,7 @@ def backup(folder, prefix="manual", *, mode="complete"):
                     ):
                         raise ValueError("备份期间文件发生变化，请重试。")
                 hashes[name] = checksum(out)
-            if not DATABASES.intersection(hashes) and not any(
+            if not DATABASES.intersection(hashes) and "witch-scenes.json" not in hashes and not any(
                 n.startswith(GENERATED) for n in hashes
             ):
                 raise ValueError("尚无可备份的存档或资料。")
@@ -311,7 +312,7 @@ def restore(bundle, target):
     allowed = (
         FILES if mode == "quick" else FILES | set(LIBRARIES) | {"knowledge.paused"}
     )
-    if not DATABASES.intersection(files) and not any(
+    if not DATABASES.intersection(files) and "witch-scenes.json" not in files and not any(
         n.startswith(GENERATED) for n in files
     ):
         raise ValueError("备份不含可恢复的数据。")

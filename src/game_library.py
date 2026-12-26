@@ -12,6 +12,7 @@ import subprocess
 import sys
 import threading
 from .game_sources import scan
+from . import witch
 from .incremental import OcrBuffer
 from .story_chunks import scene_boundary
 from .knowledge import Knowledge
@@ -73,7 +74,8 @@ class Game(Watcher):
         self.sync_allowed = False
         self.folder = base / self.id
         self.folder.mkdir(parents=True, exist_ok=True)
-        self.title = self.root.name
+        self.witch = witch.matches(self.exe)
+        self.title = witch.TITLE if self.witch else self.root.name
         self.path = self.folder / "cursor.json"
         self.pause_file = self.folder / "paused"
         self.enabled = not self.pause_file.exists()
@@ -174,6 +176,8 @@ class Game(Watcher):
             try:
                 routes = {}
                 scripts, report = scan(self.root, routes)
+                if self.witch:
+                    witch.attach(self.folder, scripts)
                 matcher = Matcher(scripts)
                 with self.guard:
                     if self.stopped:
@@ -217,6 +221,35 @@ class Game(Watcher):
                 self.scanning = False
 
         threading.Thread(target=job, daemon=True).start()
+
+    def import_witch(self, data):
+        if not self.witch:
+            raise ValueError("请选择魔女的夜宴游戏程序。")
+        incoming = witch.parse(data.get("text"), data.get("name"))
+        with self.guard:
+            if self.stopped or self.scanning or not self.sync_allowed:
+                raise ValueError("请先完成扫描并核对安装位置。")
+            extra = {}
+            witch.attach(self.folder, extra)
+            if any(k in self.book and extra.get(k) != rows for k, rows in incoming.items()):
+                raise ValueError("存在同名但内容不同的场景，未覆盖原有资料。")
+            added = {k: v for k, v in incoming.items() if k not in extra}
+            if added:
+                extra.update(added)
+                if len(extra) > 2000 or sum(map(len, extra.values())) > 100000:
+                    raise ValueError("补充剧本总量超过限制。")
+                scripts = {k: v for k, v in self.book.items() if k not in self.observed}
+                scripts.update(added)
+                matcher = Matcher(scripts)
+                with LOCK:
+                    save(self.folder / witch.FILE, extra)
+                    self.remember(scripts, {})
+                self.book = {**scripts, **self.observed}
+                self.matcher = matcher
+                self.frame_id += 1
+                self.last_seen = None
+                self.pending.set()
+            return dict(added=len(added), lines=sum(map(len, added.values())))
 
     def rebuild_index(self):
         with self.guard:
@@ -419,6 +452,7 @@ class Game(Watcher):
                 **state,
                 scenes={k: len(v) for k, v in self.book.items()},
                 live=bool(self.exe),
+                witch=self.witch,
                 ocr=self.ocr,
                 frame=self.frame_id,
                 candidates=self.matcher.candidates,
@@ -485,6 +519,11 @@ class Catalog:
             if any(g.id != ident and g.root == root for g in self.games.values()):
                 raise ValueError("此位置已登记为另一游戏，未合并。")
             scripts, _ = scan(root)
+            if old.witch:
+                if not witch.matches(source):
+                    raise ValueError("请选择 SabbatOfTheWitch.exe。")
+                if scripts:
+                    witch.attach(old.folder, scripts)
             path = old.folder / "identity.json"
             if path.exists():
                 expected = json.loads(path.read_text("utf8"))["current"]

@@ -52,6 +52,11 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <div class="scanSummary"><span id="scanIcon" aria-hidden="true"></span><div>
 <h2 id="scanHeadline" role="status"></h2><p id="scanHint"></p></div></div>
 <div id="scanStats"></div><div id="scanTasks"></div>
+<details id="witchSource" hidden><summary>魔女的夜宴 · 导入已有剧本或对白记录</summary>
+<p>支持 UTF-8 文本（每行“角色：对白”，无角色名的行记为旁白）或 JSON（每行一对说话人和正文组成的数组，或章节 → scenes → lines）。单个文件最多 5 MiB。</p>
+<p>使用文件名或章节名标记场景。同名且内容一致的场景不会重复导入，同名不同内容不会覆盖。导入后会在本机建立索引。</p>
+<input type="file" id="witchFile" accept=".txt,.json" aria-label="选择魔女的夜宴剧本">
+<button id="witchImport">导入到这款游戏</button><p id="witchMessage" role="status"></p></details>
 <div class="scanActions"><button id="scanObserve" class="primary">恢复窗口识别</button><button id="scanSetup">设置窗口识别</button>
 <button id="scanAgain">重新扫描</button><button id="scanOther" data-go="add">选择其他来源</button>
 <button class="link" data-go="info">查看读取详情　→</button></div></section>
@@ -1040,6 +1045,17 @@ function importGame(action,mode){
  })
 }
 for(const mode of ['folder','exe'])$(mode).onclick=()=>importGame('pick',mode)
+$('witchImport').onclick=()=>run('正在载入剧本…',async()=>{
+ const file=$('witchFile').files[0],msg=$('witchMessage')
+ if(!file||file.size>5*1024*1024){msg.textContent='请先选择不超过 5 MiB 的 TXT 或 JSON 文件。';return}
+ msg.textContent='正在检查剧本内容…'
+ try{
+  const result=await call({action:'witch-import',name:file.name,text:await file.text()})
+  msg.textContent=result.added?'已新增 '+result.added+' 个场景、'+result.lines+' 行文本。':'这些场景已经导入，没有重复添加。'
+  $('witchFile').value=''
+  await refresh()
+ }catch(error){msg.textContent=error.rejected?error.message:'请刷新并核对已有场景。'}
+})
 $('scanAgain').onclick=()=>importGame('rescan')
 $('scanObserve').onclick=()=>run('恢复窗口识别…',()=>refresh(true))
 $('scanSetup').onclick=()=>{ui.show('info');$('ocrOptions').open=true;$('ocrOptions').scrollIntoView({block:'center'})}

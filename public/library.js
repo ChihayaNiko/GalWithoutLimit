@@ -51,6 +51,12 @@ export function libraryUI(selectGame,call){
  function renderScan(data){
   const box=$('scanResult')
   box.hidden=!current
+  $('witchSource').hidden=!data.witch||data.stage==='扫描中'
+  if($('witchSource').dataset.game!==current){
+   $('witchSource').dataset.game=current
+   $('witchMessage').textContent=''
+   $('witchFile').value=''
+  }
   $('storyModes').hidden=false
   if(!current)return
   badge(current,data)

@@ -125,6 +125,10 @@ def handle(data, api_key=""):
         from .knowledge import legacy
         return turn_jobs.handle(data, str(folder.resolve()), api_key, execute)
 
+    if action == "witch-import":
+        if not game:
+            raise ValueError("请先选择游戏。")
+        return game.import_witch(data)
     if action == "rag-prune":
         if not game:
             raise ValueError("请先选择已登记的游戏")

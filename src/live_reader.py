@@ -7,6 +7,7 @@ import subprocess
 import threading
 from collections import defaultdict
 from .observer.memory import classify
+from . import witch
 from .observer.reader import clean
 from .reading import RUN, library, normalize
 
@@ -195,7 +196,8 @@ class Watcher:
                     frame = json.loads(line)
                     for field in ("lines", "dialogue"):
                         frame[field] = [clean(t) for t in frame[field]]
-                    kind, speaker, text = classify(frame)
+                    reader = witch.dialogue if getattr(self, 'witch', False) else classify
+                    kind, speaker, text = reader(frame)
                     session = session or str(frame["time_ms"])
                     if kind in ("dialogue", "narration"):
                         self.record(text, frame["time_ms"], session, speaker)
