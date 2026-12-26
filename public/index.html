@@ -637,12 +637,16 @@ async function refresh(change){
  if(before!==game)return
  const k=data.knowledge
  $('knowledge').hidden=!k
- ui.update(data,info.cloud)
+ ui.update(data,info)
  $('cloudWarning').dataset.offline=String(!info.cloud)
  if(k){
  const jobs=k.consolidation||{}
  paused=k.paused||k.stage.includes('中断')||k.stage.includes('未安装')||((k.failed||k.profile_failed||jobs.failed)&&!jobs.pending&&k.done+k.failed===k.total&&k.profiled+k.profile_failed===k.done)
  $('queue').textContent=k.stage+' · 已完成 '+k.done+' / '+k.total+' 个片段 · 失败 '+k.failed+' · 档案完成 '+k.profiled+' 个片段 · 档案失败 '+k.profile_failed+' · 人物归纳完成 '+(jobs.done||0)+' / 待处理 '+(jobs.pending||0)+' / 失败 '+(jobs.failed||0)+' · 仅本机处理'
+ if(k.provenance){
+  const p=k.provenance
+  $('queue').textContent+=' · 新版提取 '+p.current+' · 旧版未标记 '+p.legacy+' · 待更新 '+p.stale+' · 新版完整档案片段 '+p.current_profiles
+ }
  $('extract').textContent=paused?'恢复 / 重试':'暂停分析'
  await getNotes();await showPortrait()
  }

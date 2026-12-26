@@ -20,8 +20,21 @@ DIMENSIONS = 384
 HISTORY_FLOOR = 0.78
 
 
+def activate_runtime():
+    """Use the same local RAG packages in the server, evaluations and tests."""
+    from . import local_qwen
+
+    if local_qwen.MANAGED:
+        return
+    for folder in ("rag-runtime", "rag-tokenizer"):
+        path = RUN / folder
+        if path.is_dir() and str(path) not in sys.path:
+            sys.path.insert(0, str(path))
+
+
 class Encoder:
     def __init__(self):
+        activate_runtime()
         import onnxruntime as ort
         from tokenizers import Tokenizer
 
@@ -149,12 +162,7 @@ class StoryIndex:
     def build(self, book, encoder=None, *, force=False, priority=None, dirty=None):
         with self.build_lock:
             self.state = dict(stage="加载检索组件", count=0, total=len(book))
-            from . import local_qwen
-
-            for folder in ("rag-runtime", "rag-tokenizer"):
-                path = str(RUN / folder)
-                if not local_qwen.MANAGED and path not in sys.path:
-                    sys.path.insert(0, path)
+            activate_runtime()
             try:
                 active = encoder or shared_encoder()
                 db = self.connect()

@@ -1,6 +1,11 @@
 const $=id=>document.getElementById(id)
 const titles={home:'我的游戏',detail:'游戏详情',side:'即时插曲',after:'结局后日谈',add:'添加游戏',saves:'我的存档',cast:'人物档案',info:'游戏资料',media:'素材管理',gwl:'GWL 管理',settings:'设置',dev:'开发者工具'}
 
+// Legacy status omits scenes. Its initial catalog also contains the demo.
+export function sceneCount(data,info){
+ return Object.keys(data.scenes??info.scenes).filter(key=>key!==info.demo).length
+}
+
 export function libraryUI(selectGame){
  let current,games={}
  const key='gal.recent.v1'
@@ -71,11 +76,11 @@ export function libraryUI(selectGame){
   $('filterGames').oninput()
   drawRecent()
  }
- function update(data,cloud){
-  const n=Object.keys(data.scenes||{}).length,k=data.knowledge
+ function update(data,info){
+  const n=sceneCount(data,info),k=data.knowledge
   $('gameState').textContent=games[current]==='原创示例'&&!current?'内置试玩　·　即时插曲与后日谈':(n?n+' 个可读场景':'暂无可读场景')+'　·　'+(k?.done?k.done+' 个资料片段':'暂无剧情资料')
   $('noKnowledge').hidden=!!k
-  $('modelState').textContent=cloud?'DeepSeek 已配置':'未配置 DeepSeek，仍可查看本地资料和回放。'
+  $('modelState').textContent=info.cloud?'DeepSeek 已配置':'未配置 DeepSeek，仍可查看本地资料和回放。'
  }
  for(const id of ['fontSize','volume']){
   const input=$(id),pref='gal.player.'+id

@@ -60,18 +60,18 @@ def validate(items, validator, lines, first, start, seen):
             raise ValueError("字段或类型无效")
         refs = sorted(item["refs"])
         kind, people = item["kind"], item["people"]
-        if (
-            not item["summary"].strip()
-            or not set(people) <= names
-            or any(
-                type(i) is not int or not first <= i < first + len(lines) for i in refs
-            )
-            or refs[-1] < start
-            or len(people) < {"事件": 0, "变化": 1, "关系": 2}[kind]
-            or (kind == "变化" and len(refs) < 2)
-            or ("related" in item and item["related"] not in seen)
-        ):
-            raise ValueError("核对引用、人物、关联编号和变化证据")
+        if not item["summary"].strip():
+            raise ValueError("摘要不能为空")
+        if not set(people) <= names:
+            raise ValueError("people 只能使用原文发言人原名 " + dump(sorted(names)) + "。其他事件可填 []")
+        if not refs or any(type(i) is not int or not first <= i < first+len(lines) for i in refs) or refs[-1] < start:
+            raise ValueError(f"refs 必须来自原文行号，且至少一行不低于 {start}")
+        if len(people) < {"事件": 0, "变化": 1, "关系": 2}[kind]:
+            raise ValueError("关系至少两名发言人，变化至少一名。单纯经过用事件")
+        if kind == "变化" and len(refs) < 2:
+            raise ValueError("变化需引用变化前后至少两行，单一状态用事件")
+        if "related" in item and item["related"] not in seen:
+            raise ValueError("请省略没有通过工具查到的 related")
         if any(
             not any(w == p or p in t for w, t in (lines[i - first] for i in refs))
             for p in people

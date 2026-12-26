@@ -501,7 +501,15 @@ class World:
         for f in self.facts:
             target = known if who in map(self.view.canonical, f["known"]) else hidden
             target.add(compact(f["text"]))
-        gate.phrases.update(hidden - known - {""})
+        denied = hidden - known - {""}
+        gate.phrases.update(denied)
+        # A character may not recover a paraphrase via an observation or voice
+        # sample linked to a private graph fact. Never export these line IDs.
+        for visit in self.visits:
+            node = self.nodes[visit["node"]]
+            for fact in node["facts"]:
+                if fact["line"] <= visit["end"] and compact(fact["text"]) in denied:
+                    gate.blocked.add((node["scene"], fact["line"]))
 
     def personal(self, who, query, gate):
 

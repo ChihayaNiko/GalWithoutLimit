@@ -27,8 +27,10 @@ def questions(lang, limit=None):
 
 def parallel():
     """Identify the translated story among all paired texts using the project's E5."""
+    from src.story_index import Encoder, activate_runtime
+
+    activate_runtime()
     import numpy as np
-    from src.story_index import Encoder
 
     encoder = Encoder()
     pairs = aligned()

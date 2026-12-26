@@ -55,4 +55,4 @@ class Contracts(unittest.TestCase):
                 {"retention": {"horizon": 50}},
             ]
         )
-        self.assertEqual(r[50]["answer"], 0.5)
+        self.assertEqual(r["50"]["answer"], 0.5)

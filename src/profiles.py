@@ -2,6 +2,7 @@
 
 import json
 import re
+import unicodedata
 from .local_qwen import ask
 
 SECTIONS = {
@@ -259,7 +260,7 @@ CURRENT = {"身份", "亲密程度", "信任程度", "称呼"}
 
 
 def compact(text):
-    return re.sub(r"[\W_]+", "", text).casefold()
+    return re.sub(r"[\W_]+", "", unicodedata.normalize("NFKC", text)).casefold()
 
 
 class Visibility:

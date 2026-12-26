@@ -6,7 +6,7 @@ import logging
 import sqlite3
 import threading
 from contextlib import closing
-from . import profiles, knowledge_agent, profile_agent, profile_jobs
+from . import profiles, knowledge_agent, profile_agent, profile_jobs, knowledge_versions
 from .local_qwen import MODEL, WEIGHTS, RUN, ask
 
 VERSION = MODEL + "/notes-v1"
@@ -112,6 +112,9 @@ class Knowledge:
         self.priority = priority or self.priority
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with closing(self.connect()) as db:
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name='knowledge_schema'").fetchone():
+                if db.execute("SELECT version FROM knowledge_schema").fetchone()[0] != knowledge_versions.SCHEMA:
+                    raise ValueError("知识库版本不兼容，请升级程序。")
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript("""
             CREATE TABLE IF NOT EXISTS source_lines(scene TEXT,num INTEGER,speaker TEXT,body TEXT,PRIMARY KEY(scene,num));
@@ -137,12 +140,14 @@ class Knowledge:
                     "ALTER TABLE portraits ADD COLUMN revision INTEGER DEFAULT 1"
                 )
             db.executescript(profile_jobs.DDL)
+            db.execute("BEGIN IMMEDIATE")
             saved = {
                 (s, a): h
                 for s, a, h in db.execute("SELECT scene,start,digest FROM blocks")
                 if changed is None or s in changed
             }
             with db:
+                knowledge_versions.install(db)
                 for key, lines in book.items():
                     if changed is not None and key not in changed:
                         continue
@@ -218,6 +223,11 @@ class Knowledge:
                     version = VERSION
                     if reader is None:
                         version = MODEL + "/" + trace["revision"]
+                        if state == "done":
+                            signature = knowledge_versions.revisions()[0]
+                            trace["pipeline"] = signature
+                            db.execute("UPDATE knowledge_versions SET extraction=? WHERE scene=? AND start=?",
+                                       (signature, key, start))
                         db.execute(
                             "INSERT OR REPLACE INTO agent1_runs VALUES(?,?,?)",
                             (key, start, json.dumps(trace, ensure_ascii=False)),
@@ -307,15 +317,12 @@ class Knowledge:
                 state = "done"
             except ValueError:
                 facts, state = [], "failed"
-            if prior:
-                previous = json.loads(prior[0])
-                if previous:
-                    facts = previous + [
-                        f
-                        for f in facts
-                        if profiles.FIELDS[f["field"]] == "心理动机"
-                        and f not in previous
-                    ]
+            previous = json.loads(prior[0]) if prior else []
+            if previous:
+                facts = previous + [
+                    f for f in facts
+                    if profiles.FIELDS[f["field"]] == "心理动机" and f not in previous
+                ]
             db.commit()
             with db:
                 db.execute("BEGIN IMMEDIATE")
@@ -327,6 +334,11 @@ class Knowledge:
                 ).fetchone():
                     return True
                 if analyzer is None:
+                    if state == "done" and not previous:
+                        signature = knowledge_versions.revisions()[1]
+                        trace["pipeline"] = signature
+                        db.execute("UPDATE knowledge_versions SET profile=? WHERE scene=? AND start=?",
+                                   (signature, key, start))
                     db.execute(
                         "INSERT OR REPLACE INTO agent2_runs VALUES(?,?,'',?,?,?)",
                         (
@@ -410,7 +422,9 @@ class Knowledge:
                     (scene, lower, end),
                 ):
                     # The same rule also repairs earlier cached one-sided agreements.
-                    for fact in profiles.confirmed_promises(json.loads(raw), source, 0):
+                    scoped = [f for f in json.loads(raw) if f.get("refs")
+                              and all(i in source for i in f["refs"] + f.get("counter_refs", []))]
+                    for fact in profiles.confirmed_promises(scoped, source, 0):
                         if resolve(fact["name"]) != who:
                             continue
                         target = resolve(fact["target"])
@@ -469,7 +483,7 @@ class Knowledge:
                     ).fetchone()
                     for i in refs
                 ]
-                if all(evidence):
+                if refs and all(type(i) is int and lower <= i <= n for i in refs) and all(evidence):
                     result.append(
                         dict(
                             kind=kind,
@@ -485,6 +499,7 @@ class Knowledge:
         counts = {}
         portraits = {}
         tasks = {}
+        provenance = None
         if self.path.exists():
             with closing(self.connect()) as db:
                 if profile_jobs.exists(db):
@@ -493,6 +508,7 @@ class Knowledge:
                             "SELECT state,count(*) FROM agent2_tasks GROUP BY state"
                         )
                     )
+                provenance = knowledge_versions.summary(db)
                 counts = dict(
                     db.execute("SELECT state,count(*) FROM blocks GROUP BY state")
                 )
@@ -506,6 +522,7 @@ class Knowledge:
                         )
                     )
         return dict(
+            provenance=provenance,
             consolidation=tasks,
             profiled=portraits.get("done", 0),
             profile_failed=portraits.get("failed", 0),
@@ -546,9 +563,14 @@ class Knowledge:
                 self.state = "未安装本地千问"
                 continue
             try:
+                slot = 0
                 while not self.flag.exists() and not self.stop_event.is_set():
                     self.state = "千问分析中"
-                    if self.consolidate_step():
+                    # Reserve an extraction slot during large profile upgrades.
+                    slot = (slot + 1) % 3
+                    if slot == 0 and self.step():
+                        self.state = "千问提取剧情事件"
+                    elif self.consolidate_step():
                         self.state = "千问归纳人物档案"
                     elif not self.profile_step() and not self.step():
                         self.state = "队列已处理"

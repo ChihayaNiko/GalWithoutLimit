@@ -310,6 +310,23 @@ def shared_promises(events, actors, paragraphs):
     return events
 
 
+def relation_supported(e, paragraphs):
+    """Reject unattributed or reversed changes before folding the ledger."""
+    name, target, quote = e["name"], e["target"], e["quote"]
+    speaker, sep, _ = paragraphs[e["ref"] - 1].partition("：")
+    if not sep or speaker == "旁白":
+        # Narration must identify both endpoints in the cited evidence.
+        if name not in quote or target not in quote or quote.index(name) >= quote.index(target):
+            return False
+        return not re.search(re.escape(name)+r"(?:被|受到|得到|赢得|获得|に対してではなく)", quote)
+    if speaker != name or target not in quote:
+        return False
+    body = quote.removeprefix(speaker + "：").strip()
+    if re.search(re.escape(target) + r"(?:对我|更?信任我|喜欢我|相信我|は私を|が僕を)", body):
+        return False
+    return True
+
+
 def extract_events(paragraphs, actors, states, client):
     def validate(obj):
         entries = obj["events"]
@@ -319,6 +336,8 @@ def extract_events(paragraphs, actors, states, client):
         for raw in entries:
             try:
                 e = event(raw, actors, paragraphs)
+                if e["kind"] in AXES and not relation_supported(e, paragraphs):
+                    continue
                 if e["kind"] == "履约" and e["topic"] not in states.get(
                     e["name"], {}
                 ).get("promises", {}):
@@ -376,7 +395,7 @@ def extract_events(paragraphs, actors, states, client):
         "续写事件提取",
         """你只负责记录本轮已经发生的事实。按当事人分别记录，只记亲历或明确获悉，不把他人内心、未同意的计划当成事实。双方已确认的约定各记一条，两条使用相同 topic 并引用具体约定内容，不能只引用“好”或“一言为定”。不可从主题名单臆造情节。获悉须尽可能引用带本人名字和明确知情动作的整句。
 返回 {"events":[{"name":"人物原名","kind":"经历","text":"本人亲历的事","quote":"原句"}]}。优先提取明确约定、记忆和关系变化，最多8条，每条 text 限40字。quote 必须逐字连续摘自正文中的某一段，text 保留原句的连续关键词。无依据返回 {"events":[]}。
-kind 限经历、重要经历、约定、推进约定、履约、取消约定、约定失效、伏笔、推进伏笔、回收伏笔、伏笔失效、获悉、情绪、目标、成长、熟悉、信任、好感、亲密、依赖、戒备、愧疚。约定、伏笔、各自的推进与结束事件、成长必须加 topic。推进与结束只能使用本人已存在的完全相同的主题，须有明确引文。伏笔仅记本人目击的未解线索，不能推断真相。愿望、打算、推测或沉默不代表履约或结束。成长仅记录克服原有障碍或持续改变的行为，不记录一次情绪。关系维度必须加 target 和整数 delta（增加1至10，降低-1至-10），同一方向同一维度合并，不能自动反推对方。name 和 target 只能用名单中的人名。""",
+kind 限经历、重要经历、约定、推进约定、履约、取消约定、约定失效、伏笔、推进伏笔、回收伏笔、伏笔失效、获悉、情绪、目标、成长、熟悉、信任、好感、亲密、依赖、戒备、愧疚。约定、伏笔、各自的推进与结束事件、成长必须加 topic。推进与结束只能使用本人已存在的完全相同的主题，须有明确引文。伏笔仅记本人目击的未解线索，不能推断真相。愿望、打算、推测或沉默不代表履约或结束。成长仅记录克服原有障碍或持续改变的行为，不记录一次情绪。关系维度必须加 target 和整数 delta（增加1至10，降低-1至-10），同一方向同一维度合并，不能自动反推对方。关系引文须为本人明确提到对方名字的台词，或旁白依次指明双方的原句，证据不足省略。name 和 target 只能用名单中的人名。""",
         dict(人物及先前主题=topics, 正文=paragraphs),
         validate,
         1350,

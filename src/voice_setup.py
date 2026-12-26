@@ -56,9 +56,10 @@ def transfer(url, dest, sha, progress=None):
                 if progress:
                     progress(dest.name, out.tell(), total)
     with tmp.open("rb") as f:
-        if hashlib.file_digest(f, "sha256").hexdigest() != sha:
-            tmp.unlink()
-            raise ValueError(f"{dest.name} 校验失败")
+        actual = hashlib.file_digest(f, "sha256").hexdigest()
+    if actual != sha:
+        tmp.unlink()
+        raise ValueError(f"{dest.name} 校验失败")
     tmp.replace(dest)
 
 

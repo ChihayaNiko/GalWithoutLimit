@@ -218,10 +218,12 @@ def validate_draft(draft, gates):
         raise ValueError("对白长度或选项无效。")
     if any(not gate.safe(choice) for gate in gates.values() for choice in choices):
         raise ValueError("选项可能泄露未获悉信息，本轮未入档。")
+    spoken = {}
     for line in lines:
         speaker = line["speaker"]
+        spoken[speaker] = spoken.get(speaker, "") + line["text"]
         if speaker != "旁白" and (
-            speaker not in gates or not gates[speaker].safe(line["text"])
+            speaker not in gates or not gates[speaker].safe(spoken[speaker])
         ):
             raise ValueError("出现未授权的发言者或角色未知信息。")
 
@@ -254,7 +256,7 @@ def generate(w, knowledge, mode, data, client, index=None):
         r
         for r in rows
         if (r.get("origin") != "graph" or r["id"] in current)
-        and ("known" not in r or set(actors).issubset(r["known"]))
+        and ("known" not in r or set(actors).issubset(map(w.view.canonical, r["known"])))
     ]
     notes = [r for r in visible if r.get("origin") == "agent1"]
     facts = [r for r in visible if r["id"] in current]
