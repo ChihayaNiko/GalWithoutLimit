@@ -1,7 +1,8 @@
+import {track,receipt,estimate,readRates,rememberJob} from './turn-ui.js'
 import {stageArt,effects} from './stage-art.js'
 import {localStage,localVoice} from './stage-media.js'
 // The server owns the path, actor permissions and all committed scene data.
-export function theatre(call,afterClose){
+export function theatre(call,afterClose,getGame){
  const $=id=>document.getElementById(id)
  const dialog=$('theatre'), form=$('stageForm'), music=$('stageMusic')
  const urls=new Map()
@@ -12,7 +13,7 @@ export function theatre(call,afterClose){
  $('voiceLanguage').onchange=renderMedia
  $('autoMedia').onchange=renderMedia
  let readonly,rescue,ref,mode,scene,roster,brief,frames=[],at=0,pending=false,timer
- let lastPosition,queued=Promise.resolve(),ticket
+ let lastPosition,queued=Promise.resolve(),ticket,active,paid,unknown,rates
  let startedAt
  function countTime(){
   if(startedAt!=null&&mode==='after'&&!readonly&&ref?.world){
@@ -164,7 +165,7 @@ export function theatre(call,afterClose){
   $('stageChoices').replaceChildren()
   if(!readonly&&last&&scene&&!scene.end)for(const label of scene.choices){
    const button=document.createElement('button')
-   button.type='button';button.textContent=label;button.disabled=pending
+   button.type='button';button.textContent=label;button.disabled=pending||!!ticket
    button.onclick=()=>{$('stageInput').value=label;$('stageInput').focus()}
    $('stageChoices').append(button)
   }
@@ -188,34 +189,85 @@ export function theatre(call,afterClose){
  $('stagePrev').onclick=()=>{if(at>0){at--;paint()}}
  $('stageNext').onclick=()=>{if(at+1<frames.length){at++;paint()}}
  $('stageAuto').onchange=paint
- form.onsubmit=async e=>{
-  e.preventDefault()
+ $('turnCancel').onclick=async()=>{
+  const link=active
+  if(!link)return
+  $('turnCancel').disabled=true
+  try{
+   const row=await call({...link,action:'turn-cancel'})
+   if(active===link)$('stageNotice').textContent=row.state==='committing'||row.state==='done'?'本轮已进入保存阶段。':'已请求取消。'
+  }catch(e){
+   if(active===link){$('turnCancel').disabled=false;$('stageNotice').textContent='取消请求未确认，请重试。'}
+  }
+ }
+ async function submit(recover){
   const wish=$('stageInput').value.trim()
   if(readonly||!wish||pending||scene?.end||at<frames.length-1)return
-  pending=true;paint()
+  const link=recover||ticket||{...ref,requestId:crypto.randomUUID()}
+  const game=getGame()
+  pending=true;active=link;paint()
   $('stageInput').disabled=true
   $('stageSend').textContent='生成中…'
-  $('stageNotice').textContent='正在推演人物行动、审查剧情并编排演出…'
+  $('stageNotice').textContent=''
+  $('turnProgress').hidden=false
+  $('turnUsage').hidden=true
+  $('turnBar').value=0
+  $('turnLabel').textContent='准备本轮…'
+  $('turnCancel').disabled=true
+  $('turnProgress').scrollIntoView({block:'nearest'})
+  let failed=false
   try{
    await queued
-   if(ticket?.wish!==wish)ticket={wish,id:crypto.randomUUID()}
-   const result=await call({...ref,action:'play-turn',actors:roster,wish,brief,send:true,requestId:ticket.id})
+   rememberJob(game,{link,paid,unknown,rates})
+   const first=recover||ticket?{...link,action:'turn-status'}:
+    {...link,action:'turn-start',actors:roster,wish,brief,send:true}
+   const row=await track(call,link,first,r=>{
+    if(!r){$('turnLabel').textContent='连接中断，正在找回原回合…';return}
+    $('turnLabel').textContent=r.step+'/7　'+r.phase
+    $('turnBar').value=r.step
+    $('turnCancel').disabled=r.state!=='running'
+    $('turnUsage').hidden=false
+    $('turnUsage').textContent=receipt(r,rates)
+   })
+   const cost=estimate(row.usage,rates)
+   if(cost!=null)paid+=cost
+   else if(row.requests)unknown=true
+   if(rates)$('turnUsage').textContent+='　·　本次游玩累计 '+(unknown?'部分费用未知':paid.toFixed(6)+' '+rates.currency)
    ticket=null
-   ref=result.ref;brief='';at=frames.length;add(result.turn)
+   rememberJob(game,null)
+   if(row.state!=='done'){
+    failed=true
+    $('stageNotice').textContent=row.message+' 可修改行动后重试，重试会重新调用模型。'
+    return
+   }
+   ref=row.result.ref;brief='';at=frames.length;add(row.result.turn)
    $('stageInput').value=''
    $('stageNotice').textContent=mode==='after'?'本轮已保存。':'插曲仅在本次会话中保留。'
-  }catch(err){$('stageNotice').textContent=err.message}
-  finally{pending=false;$('stageInput').disabled=false;$('stageSend').textContent='发送并游玩 →';paint();dialog.scrollTop=0}
+  }catch(err){
+   failed=true
+   ticket=err.offline?link:null
+   if(!ticket)rememberJob(game,null)
+   $('stageNotice').textContent=err.message
+  }finally{
+   pending=false;active=null
+   $('turnProgress').hidden=true
+   $('stageInput').disabled=!!ticket
+   $('stageSend').textContent=ticket?'重新连接原回合':failed?'重新发送 →':'发送并游玩 →'
+   paint()
+   if(!failed)dialog.scrollTop=0
+   else $('stageNotice').scrollIntoView({block:'nearest'})
+  }
  }
+ form.onsubmit=e=>{e.preventDefault();return submit()}
  dialog.oncancel=e=>{e.preventDefault();if(!pending)$('stageExit').click()}
  $('stageExit').onclick=async()=>{
   if(pending)return
-  if(!readonly&&mode==='side'&&frames.length&&!confirm('退出将结束这段临时插曲，原作和存档均不变。'))return
+  if(!ticket&&!readonly&&mode==='side'&&frames.length&&!confirm('退出将结束这段临时插曲，原作和存档均不变。'))return
   countTime()
   pending=true;clearTimeout(timer)
   try{
    await queued
-   if(!readonly&&mode==='side')await call({...ref,action:'play-close'})
+   if(!ticket&&!readonly&&mode==='side')await call({...ref,action:'play-close'})
   }catch(err){$('stageNotice').textContent=err.message}
   finally{
    if(document.fullscreenElement===dialog.parentElement)await document.exitFullscreen().catch(()=>{})
@@ -245,7 +297,11 @@ export function theatre(call,afterClose){
  $('gwlSave').onclick=()=>download('save')
  $('gwlStory').onclick=()=>download('story')
  return function open(opts){
-  lastPosition=null;ticket=null
+  lastPosition=null;ticket=null;active=null
+  paid=opts.billing?.paid??0;unknown=opts.billing?.unknown??false
+  rates=opts.billing?opts.billing.rates:readRates()
+  $('turnProgress').hidden=true;$('turnUsage').hidden=true
+  $('stageInput').disabled=false;$('stageSend').textContent='发送并游玩 →'
   log.hidden=true;glass.hidden=false;$('hideGlass').textContent='隐藏对白'
   readonly=!!opts.readonly
   rescue=readonly&&!!opts.rescue
@@ -263,6 +319,8 @@ export function theatre(call,afterClose){
   if(readonly)$('stageNotice').textContent='只读回放 · 不会写入存档或调用模型。'
   $('stageAuto').checked=false
   if($('mediaFiles').files.length)loadFiles(Array.from($('mediaFiles').files))
-  dialog.showModal();startedAt=performance.now();paint();dialog.scrollTop=0
+  dialog.showModal();startedAt=performance.now()
+  if(opts.recover)submit(opts.recover)
+  else{paint();dialog.scrollTop=0}
  }
 }

@@ -15,6 +15,7 @@ FILES = {
     "/storage.js": ("storage.js", "text/javascript; charset=utf-8"),
     "/stage-art.js": ("stage-art.js", "text/javascript; charset=utf-8"),
     "/stage-media.js": ("stage-media.js", "text/javascript; charset=utf-8"),
+    "/turn-ui.js": ("turn-ui.js", "text/javascript; charset=utf-8"),
     "/play.js": ("play.js", "text/javascript; charset=utf-8"),
     "/play.css": ("play.css", "text/css; charset=utf-8"),
     "/": ("index.html", "text/html; charset=utf-8"),

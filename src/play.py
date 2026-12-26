@@ -7,6 +7,7 @@ from threading import Lock
 from time import monotonic
 from types import SimpleNamespace
 
+from . import turn_jobs
 from .deepseek import MODEL, DeepSeek
 from .evolution import clean, extract_events, recall, replay, unlock
 from .identity import confirmed_route
@@ -79,6 +80,7 @@ def handle(data, book, knowledge, folder, index, api_key, game=None, *, client=N
         for token, item in list(_sessions.items()):
             if item.expires < now and token not in _running:
                 del _sessions[token]
+                turn_jobs.forget(item.scope, token)
     if action in ("gwl-preview", "gwl-import"):
         from .gwl import restore
 
@@ -104,9 +106,24 @@ def handle(data, book, knowledge, folder, index, api_key, game=None, *, client=N
     key = token or (scope, str(data.get("world")))
     media = action in ("play-media", "play-asset", "play-voice", "play-image")
     with _guard:
+        if action == "play-resume":
+            saved = _sessions.get(token)
+            if not saved or saved.scope != scope or type(data.get("revision")) is not int or saved.rev != data["revision"]:
+                raise ValueError("插曲已结束或进度已变化，请重新载入。")
+            # Do not turn the source world history into playable side-story frames.
+            return dict(turns=saved.world.turns[-saved.rev:] if saved.rev else [])
         if not media and key in _running:
             raise ValueError("此存档正在生成，请稍候。")
         session = _sessions.get(token)
+        if action == "play-turn" and "requestId" in data and not clean(data["requestId"]):
+            raise ValueError("请求标识无效。")
+        if (token and session and session.scope == scope and action == "play-turn"
+                and data.get("send") is True and api_key and "requestId" in data):
+            last = getattr(session, "receipt", None)
+            if last and last[0] == data["requestId"]:
+                if last[1] != digest([data.get(k) for k in ("revision","actors","wish","brief")]):
+                    raise ValueError("请求编号已用于其他行动。")
+                return last[2]
         if token and (
             not session
             or session.scope != scope
@@ -117,6 +134,7 @@ def handle(data, book, knowledge, folder, index, api_key, game=None, *, client=N
         if action == "play-close":
             if session:
                 del _sessions[token]
+                turn_jobs.forget(scope, token)
             return {}
         if (
             not media
@@ -168,6 +186,8 @@ def handle(data, book, knowledge, folder, index, api_key, game=None, *, client=N
         if client is None:
             client = DeepSeek(api_key)
         turn = generate(w, knowledge, mode, data, client, index)
+        if isinstance(client, turn_jobs.Job):
+            client.commit()
         if session:
             with _guard:
                 w.turns.append(turn)
@@ -175,6 +195,11 @@ def handle(data, book, knowledge, folder, index, api_key, game=None, *, client=N
                 session.rev += 1
                 session.expires = monotonic() + 7200
                 ref = dict(session=token, revision=session.rev)
+                session.receipt = None
+                if "requestId" in data:
+                    session.receipt = (data["requestId"],
+                        digest([data.get(k) for k in ("revision","actors","wish","brief")]),
+                        dict(turn=turn, ref=ref))
         else:
             # Revision-checked append remains the only write to persistent play history.
             ref = w.append(dict(turn=turn), index, receipt=receipt)
@@ -182,6 +207,20 @@ def handle(data, book, knowledge, folder, index, api_key, game=None, *, client=N
     finally:
         with _guard:
             _running.discard(key)
+
+
+def speech_style(samples):
+    """Describe visible utterances without assigning an invented personality."""
+    if len(samples) < 3:
+        return "样本不足，按当前情境自然表达"
+    n = len(samples)
+    lengths = sorted(len(line) for line in samples)
+    features = [f"典型句长约{lengths[n//2]}字"]
+    for label, marks in (("提问", "?？"), ("停顿", "…"), ("感叹", "!！")):
+        count = sum(any(m in text for m in marks) for text in samples)
+        if count >= 2:
+            features.append(f"{label}{count}/{n}句")
+    return "，".join(features)
 
 
 def personal(w, knowledge, name, actors, wish, state):
@@ -203,7 +242,7 @@ def personal(w, knowledge, name, actors, wish, state):
     ][-8:]
     memories = [s for s in recall(state, wish).splitlines() if gate.safe(s)]
     memories.extend("本人曾说过：" + s for s in personal_recall(w, name, wish, gate))
-    return dict(name=name, profile=card, voice=samples, memory=memories), gate
+    return dict(name=name, profile=card, voice=samples, style=speech_style(samples), memory=memories), gate
 
 
 def validate_draft(draft, gates):
@@ -338,12 +377,19 @@ def generate(w, knowledge, mode, data, client, index=None):
             context = dict(context, **materials[role])
         return run(client, role, context, scope, trace)
 
+    parallel = isinstance(client, turn_jobs.Job)
+
+    def progress(step, label):
+        if parallel:
+            client.progress(step, label)
+
+    progress(2, "判断玩家行动")
     ruling = agent("game-master", base)
     trace[0]["retrieval"] = retrieval
     if ruling["action"] != "allow":
         raise ValueError("本轮未执行：" + ruling["reason"])
     base["attempt"] = ruling["intent"]
-    plan = agent("narrative-director", base)
+    progress(3, "规划剧情与推演人物")
     cards, gates, plans = {}, {}, {}
 
     def simulate(name):
@@ -370,13 +416,22 @@ def generate(w, knowledge, mode, data, client, index=None):
             raise ValueError("人物意向含未获悉信息，未入档。")
         return name, card, gate, intent, actor_trace
 
-    with ThreadPoolExecutor(max_workers=len(actors)) as pool:
-        for name, card, gate, intent, actor_trace in pool.map(simulate, actors):
+    # Actor tasks only depend on their own scoped card and the player's action.
+    # Keep evaluation clients serial across stages for deterministic replay.
+    with ThreadPoolExecutor(max_workers=len(actors) + int(parallel)) as pool:
+        director = pool.submit(agent, "narrative-director", base) if parallel else None
+        if not director:
+            plan = agent("narrative-director", base)
+        simulations = list(pool.map(simulate, actors))
+        if director:
+            plan = director.result()
+        for name, card, gate, intent, actor_trace in simulations:
             cards[name], gates[name], plans[name] = card, gate, intent
             trace.extend(actor_trace)
     feedback = []
     previous_draft = None
     for attempt in range(2):
+        progress(4, "修订对白" if attempt else "撰写场景对白")
         draft = agent(
             "scene-writer",
             dict(
@@ -390,6 +445,7 @@ def generate(w, knowledge, mode, data, client, index=None):
             {"scene.get_cast": actors},
         )
         validate_draft(draft, gates)
+        progress(5, "复核修订稿" if attempt else "审校人物与设定")
         review = agent(
             "canon-editor",
             dict(
@@ -409,28 +465,44 @@ def generate(w, knowledge, mode, data, client, index=None):
         feedback = review["issues"]
         previous_draft = draft
         if review["verdict"] == "replan":
+            progress(4, "按审校意见重新规划")
             plan = agent("narrative-director", dict(**base, corrections=feedback))
     lines = draft["lines"]
     paragraphs = [x["speaker"] + "：" + x["text"] for x in lines]
-    events = extract_events(paragraphs, actors, states, client)
-    for e in events:
-        gate = gates[e["name"]]
-        unlock(gate, e["name"], [e])
-        if not gate.safe(e["text"] + e.get("topic", "")):
-            raise ValueError("新记忆涉及人物未知信息。")
-    if isinstance(w, World):
-        w.replay(extra=events)
+    progress(6, "核对记忆与编排演出")
+
+    def remember():
+        events = extract_events(paragraphs, actors, states, client)
+        for e in events:
+            gate = gates[e["name"]]
+            unlock(gate, e["name"], [e])
+            if not gate.safe(e["text"] + e.get("topic", "")):
+                raise ValueError("新记忆涉及人物未知信息。")
+        if isinstance(w, World):
+            w.replay(extra=events)
+        else:
+            replay([*w.ledger, events])
+        return events
+
+    def present():
+        return agent(
+            "presentation-director",
+            draft,
+            {
+                "scene.get_cast": actors,
+                "stage.get_lines": lines,
+                "stage.get_choices": draft["choices"],
+            },
+        )
+
+    if parallel:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(remember)
+            stage = present()
+            events = pending.result()
     else:
-        replay([*w.ledger, events])
-    stage = agent(
-        "presentation-director",
-        draft,
-        {
-            "scene.get_cast": actors,
-            "stage.get_lines": lines,
-            "stage.get_choices": draft["choices"],
-        },
-    )
+        events = remember()
+        stage = present()
     if [c["line"] for c in stage["cues"]] != list(range(1, len(lines) + 1)):
         raise ValueError("演出未逐行覆盖已审对白，本轮未入档。")
     turn = dict(

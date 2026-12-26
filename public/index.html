@@ -36,7 +36,7 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <div data-panel="detail" hidden>
 <button class="link" data-go="home">← 返回游戏库</button>
 <div id="banner"><small id="gameLabel"></small><h1 id="gameTitle"></h1><span id="gameState"></span></div>
-<div class="row bannerActions"><button id="sampleRead" hidden>▷ 试玩原文</button><button id="quickContinue" class="primary" hidden>继续游玩</button>
+<div class="row bannerActions"><button id="resumeTurn" hidden>找回上次生成</button><button id="sampleRead" hidden>▷ 试玩原文</button><button id="quickContinue" class="primary" hidden>继续游玩</button>
 <label class="coverPicker">更换封面<input id="coverFile" type="file" accept="image/jpeg,image/png,image/webp" hidden></label>
 <button id="resetCover" class="link" hidden>恢复默认</button></div>
 <div class="modes">
@@ -66,6 +66,14 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <p>只有生成新剧情才需要自己的 DeepSeek 密钥。密钥仅在本次本地服务运行期间生效，云端调用可能产生费用。</p>
 <div class="row"><input type="password" id="sessionKey" aria-label="DeepSeek API 密钥" autocomplete="off" placeholder="粘贴 DeepSeek API 密钥" maxlength="256"><button id="setSessionKey">本次使用</button></div>
 <small id="keyStatus" role="status"></small></div>
+<details id="priceSettings"><summary>生成费用估算 · 每百万 Token</summary>
+<p>按账户实际价格填写，留空时只统计用量。估价包含本轮重试，最终费用以服务商账单为准。</p>
+<div class="rateGrid">
+<label>币种<select id="rateCurrency"><option>CNY</option><option>USD</option></select></label>
+<label>普通输入<input id="rate-input" type="number" min="0" max="1000000" step="any"></label>
+<label>缓存命中<input id="rate-cached" type="number" min="0" max="1000000" step="any"></label>
+<label>输出<input id="rate-output" type="number" min="0" max="1000000" step="any"></label>
+</div><div class="row"><button id="rateApply">保存费率</button><button id="rateClear">清除</button><small id="rateStatus" role="status"></small></div></details>
 </section>
 <section id="ragMonitor" hidden><h2>当前游戏的剧情索引</h2>
 <p id="ragMetrics" role="status"></p>
@@ -145,6 +153,12 @@ textarea{width:100%;resize:vertical;margin:8px 0}#context,#text{white-space:pre-
 <div id="stageControls"><div id="stageChoices"></div>
 <textarea id="stageInput" rows="2" maxlength="500" required placeholder="你想说什么，或者试着做什么？" aria-label="自由行动"></textarea>
 <div class="row"><small>将行动、相关原作片段、人物档案、知情限制和近期剧情发给 DeepSeek。每轮会多次调用并计费。</small><button class="primary" id="stageSend">发送并游玩 →</button></div></div>
+<section id="turnProgress" hidden>
+<div class="row"><b id="turnLabel" role="status"></b><button id="turnCancel" type="button">取消本轮</button></div>
+<progress id="turnBar" max="7" aria-label="生成阶段"></progress>
+<small>取消后不再发起新请求，已发送的请求仍可能计费。</small>
+</section>
+<div id="turnUsage" hidden></div>
 <div id="stageNotice" role="status"></div><small id="cloudWarning" hidden>当前没有配置 DeepSeek。可浏览和回放已有剧情，生成新剧情需先配置密钥。</small>
 <div id="stagePreferences"><label>自动播放速度 <select id="pace"><option value="220">慢</option><option value="140" selected>标准</option><option value="65">快</option></select></label><small>← → 翻页　空格推进　H 隐藏对白</small></div>
 <details id="gwlExport" hidden><summary>导出 .gwl · GZIP 压缩 · 不含素材</summary>
@@ -303,6 +317,8 @@ modelCenter(call,()=>{if(info){info.cloud=true;refresh().catch(e=>status(e.messa
 import {libraryUI} from './library.js'
 import {editorStorage} from './storage.js'
 import {theatre} from './play.js'
+import {configureRates,pendingJob,rememberJob} from './turn-ui.js'
+configureRates()
 import {linearGraph,displayWorld} from './worldlines.js'
 import {decode,encode,fork,timeline} from './evolution.js'
 const $=id=>document.getElementById(id)
@@ -394,10 +410,10 @@ let store=null,revision=0,draftMeta=null
 let session='',evidence=[],memory='',latest,enabled
 const slot=()=>world?'gal.world.'+JSON.stringify(pos()):'gal.reader.v2.'+JSON.stringify(session?{...pos(),session}:pos())
 async function call(body){
- const res=await fetch('/api/reading',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({game,...body})})
+ const res=await fetch('/api/reading',{signal:body.action?.startsWith('turn-')?AbortSignal.timeout(12000):undefined,method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({game,...body})})
  if(['play-asset','play-voice'].includes(body.action)&&res.ok)return res.blob()
  const data=await res.json()
- if(!res.ok)throw Error(data.error)
+ if(!res.ok)throw Object.assign(Error(data.error),{rejected:true})
  return data
 }
 async function run(message,fn){
@@ -937,6 +953,7 @@ async function loadGame(id){
  game=Object.hasOwn(games,id)?id:Object.keys(games)[0]||''
  $('games').replaceChildren(...Object.entries(games).map(([k,v])=>new Option(v,k)))
  $('games').value=game
+ $('resumeTurn').hidden=!pendingJob(game)
  ui.populate(games,game)
  $('rescan').hidden=!game
  $('ragCleaned').textContent=''
@@ -1051,7 +1068,7 @@ $('scanMedia').onclick=()=>run('正在扫描素材…',async()=>{
 const openTheatre=theatre(call,(id,person)=>run('载入后日谈…',async()=>{
  await openWorld(id,person)
  ui.show('saves')
-}))
+}),()=>game)
 $('sampleRead').onclick=()=>{
  const lines=$('context').textContent.split('\n').filter(Boolean).map(line=>{
   const split=line.indexOf('：')
@@ -1142,6 +1159,22 @@ $('gwlResume').onclick=()=>run('正在导入 GWL…',async()=>{
  resetGwl()
  ui.record(opts.mode,opts.ref?.world)
  openTheatre(opts)
+})
+$('resumeTurn').onclick=()=>run('正在找回上次生成…',async()=>{
+ const billing=pendingJob(game)
+ if(!billing)return
+ const link=billing.link||billing
+ const row=await call({...link,action:'turn-info'})
+ if(row.state==='missing'){
+  rememberJob(game,null)
+  throw Error(row.message)
+ }
+ const mode=link.session?'side':'after'
+ const current=row.result?.ref||link
+ const {turns}=await call({...current,action:link.session?'play-resume':'world-open',compact:true})
+ if(row.result)turns.pop()
+ const {actors,wish,brief}=row.input
+ openTheatre({mode,actors,wish,brief,ref:link,turns,recover:link,billing})
 })
 async function launchPlay(mode,request='',summary=''){
  if(!ready)throw Error('请先定位原作剧情。')
